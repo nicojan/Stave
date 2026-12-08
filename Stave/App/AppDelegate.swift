@@ -63,9 +63,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.terminate(nil)
     }
 
+    /// Opening the database can take long (a pre-migration copy and the migration of a large file), so it runs off the main actor and the
+    /// launch continues here when it is done. Until then `environment` is nil and `launchCompleted` is false: links and files from other
+    /// apps queue in `pendingLinks`, a Dock click and every menu command do nothing, and a quit saves no window state.
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Task { @MainActor [weak self] in await self?.finishLaunching() }
+    }
+
+    private func finishLaunching() async {
         do {
-            let environment = try AppEnvironment.live(options: try DebugLaunchOptions.current)
+            let environment = try await AppEnvironment.live(options: try DebugLaunchOptions.current)
+            // Defensive only: `terminate` runs to process exit in one main-thread turn, so this task doesn't normally resume after a quit.
+            // If it ever did, no window would open and nothing would be saved.
+            guard !isTerminating else { return }
             let windows = try environment.store.restoredWindows()
             self.environment = environment
             menuState.shortcuts = environment.workspaceShortcuts
@@ -131,6 +141,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         isTerminating = true
         autoArchiveTimer?.stop()
+        // Links that arrived while the database was still opening are dropped by a quit (the user's own act); only the count is logged.
+        let dropped = pendingLinks.failAll().count
+        if dropped > 0 { NSLog("Stave: quit before launch completed; \(dropped) link(s) from other apps were not opened") }
         guard launchCompleted, let environment else { return }
         // Private windows leave nothing: their pages close unflushed, their pop-ups close, their stores and download rows go.
         for controller in privateControllers { controller.tearDown() }

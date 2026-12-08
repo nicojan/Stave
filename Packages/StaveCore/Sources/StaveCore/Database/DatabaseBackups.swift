@@ -2,7 +2,7 @@ import Foundation
 import GRDB
 import Observation
 
-/// Rolling copies of the database in `<data folder>/Backups/` (plan 5 decisions 1 and 2): one at `start()`, then one an hour, each
+/// Rolling copies of the database in `<data folder>/Backups/` (plan 5 decisions 1 and 2): one at `start()` unless a recent one exists, then one an hour, each
 /// made off the main actor. A failure never stops Stave; it is counted, reported through `onFailure`, and retried at the next hour.
 @MainActor @Observable
 public final class DatabaseBackups {
@@ -52,20 +52,43 @@ public final class DatabaseBackups {
         return result
     }
 
-    /// Copies now (the launch copy) and then every `BackupPolicy.interval` until `stop()`.
+    /// Makes the launch copy when `BackupPolicy.launchCopy` says it is due, else prunes and waits for the first periodic copy at the newest
+    /// copy's date plus `BackupPolicy.interval`; then one every interval until `stop()`. A skipped launch copy is not a failure: it leaves
+    /// `consecutiveFailures` and `lastFailure` alone, and sets `lastSuccess` from the newest existing copy when nothing has succeeded yet,
+    /// so Settings shows the backups as working.
     public func start() {
         guard loop == nil else { return }
         loop = Task { [weak self] in
-            var isFirst = true
+            // No strong reference is held across a sleep, so a released `DatabaseBackups` ends its loop.
+            guard var wait = await self?.launchStep() else { return }
             while !Task.isCancelled {
-                if !isFirst {
-                    do { try await Task.sleep(for: .seconds(BackupPolicy.interval)) } catch { return }
+                if wait > 0 {
+                    do { try await Task.sleep(for: .seconds(wait)) } catch { return }
                 }
-                isFirst = false
                 guard let self else { return }
                 _ = await self.backUpNow()
+                wait = BackupPolicy.interval
             }
         }
+    }
+
+    /// The launch decision. Returns how long to wait before the next copy (0: make it now).
+    private func launchStep() async -> TimeInterval {
+        let date = now()
+        let folder = folder
+        let existing = await Task.detached { DatabaseBackups.existingCopies(in: folder) }.value
+        let decision = BackupPolicy.launchCopy(existing: existing, now: date)
+        if case .skip = decision {
+            if lastSuccess == nil { lastSuccess = existing.filter { $0.kind == .regular && $0.date.timeIntervalSince(date) <= BackupPolicy.interval }.map(\.date).max() }
+            await Task.detached { DatabaseBackups.prune(folder: folder, now: date) }.value
+        }
+        return BackupPolicy.waitBeforeFirstPeriodicCopy(decision, now: date)
+    }
+
+    /// Stave's own copies in `folder` (a missing or unreadable folder lists none).
+    nonisolated static func existingCopies(in folder: URL) -> [BackupCopy] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        return names.compactMap(BackupPolicy.copy(fromFileName:))
     }
 
     public func stop() {

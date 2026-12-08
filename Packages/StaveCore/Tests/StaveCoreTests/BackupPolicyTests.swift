@@ -89,4 +89,67 @@ import Testing
         #expect(BackupPolicy.interval == 3600)
         #expect(BackupPolicy.excludedTables == ["historyVisit", "downloadRecord"])
     }
+
+    @Test func launchCopyDueWithNoRegularCopy() {
+        let now = utc(2026, 11, 10, 12)
+        #expect(BackupPolicy.launchCopy(existing: [], now: now) == .due)
+        // Pre-migration copies are not regular copies and don't count.
+        #expect(BackupPolicy.launchCopy(existing: [premigration(now.addingTimeInterval(-60))], now: now) == .due)
+    }
+
+    @Test func launchCopySkippedWhenNewestIsUnderAnHourOld() {
+        let now = utc(2026, 11, 10, 12)
+        let newest = now.addingTimeInterval(-59 * 60)
+        let older = regular(now.addingTimeInterval(-5 * 3600))
+        let decision = BackupPolicy.launchCopy(existing: [older, regular(newest)], now: now)
+        #expect(decision == .skip(nextCopyAt: newest.addingTimeInterval(BackupPolicy.interval)))
+        // A recent pre-migration copy beside it changes nothing.
+        let withPremigration = BackupPolicy.launchCopy(existing: [regular(newest), premigration(now)], now: now)
+        #expect(withPremigration == decision)
+    }
+
+    @Test func launchCopyDueWhenNewestIsAnHourOrMore() {
+        let now = utc(2026, 11, 10, 12)
+        #expect(BackupPolicy.launchCopy(existing: [regular(now.addingTimeInterval(-61 * 60))], now: now) == .due)
+        #expect(BackupPolicy.launchCopy(existing: [regular(now.addingTimeInterval(-BackupPolicy.interval))], now: now) == .due)
+    }
+
+    @Test func launchCopyDueWhenTheClockMovedBack() {
+        let now = utc(2026, 11, 10, 12)
+        let future = regular(now.addingTimeInterval(BackupPolicy.interval + 60))
+        #expect(BackupPolicy.launchCopy(existing: [future], now: now) == .due)
+        // A copy a few minutes ahead (within the interval) still skips, and the next copy is never earlier than now.
+        let slightly = now.addingTimeInterval(300)
+        #expect(BackupPolicy.launchCopy(existing: [regular(slightly)], now: now) == .skip(nextCopyAt: slightly.addingTimeInterval(BackupPolicy.interval)))
+    }
+
+    @Test func launchCopyNextDateNeverBeforeNow() {
+        let now = utc(2026, 11, 10, 12)
+        let newest = now.addingTimeInterval(-1) // 1 s old: next is 59 min 59 s away, after now
+        guard case .skip(let next) = BackupPolicy.launchCopy(existing: [regular(newest)], now: now) else {
+            Issue.record("expected a skip")
+            return
+        }
+        #expect(next >= now)
+    }
+
+    @Test func aFarFutureCopyIsIgnoredByTheLaunchRule() {
+        let now = utc(2026, 11, 10, 12)
+        let farFuture = regular(now.addingTimeInterval(24 * 3600))
+        #expect(BackupPolicy.launchCopy(existing: [farFuture], now: now) == .due)
+        let recent = now.addingTimeInterval(-5 * 60)
+        #expect(
+            BackupPolicy.launchCopy(existing: [farFuture, regular(recent)], now: now)
+                == .skip(nextCopyAt: recent.addingTimeInterval(BackupPolicy.interval))
+        )
+        // Pruning is unchanged: the far-future copy is still the newest regular copy and is kept.
+        #expect(!BackupPolicy.toDelete(existing: [farFuture, regular(recent)], now: now).contains(farFuture))
+    }
+
+    @Test func waitBeforeTheFirstPeriodicCopy() {
+        let now = utc(2026, 11, 10, 12)
+        #expect(BackupPolicy.waitBeforeFirstPeriodicCopy(.due, now: now) == 0)
+        #expect(BackupPolicy.waitBeforeFirstPeriodicCopy(.skip(nextCopyAt: now.addingTimeInterval(1500)), now: now) == 1500)
+        #expect(BackupPolicy.waitBeforeFirstPeriodicCopy(.skip(nextCopyAt: now.addingTimeInterval(-5)), now: now) == 0)
+    }
 }

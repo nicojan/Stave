@@ -31,6 +31,14 @@ public enum BackupError: Error, Equatable, Sendable {
     case renameFailed
 }
 
+/// Whether the copy Stave makes at launch is due (`BackupPolicy.launchCopy`).
+public enum LaunchCopyDecision: Sendable, Equatable {
+    /// Make the launch copy now.
+    case due
+    /// A regular copy is recent enough: skip the launch copy and make the first periodic copy at this date (never before `now`).
+    case skip(nextCopyAt: Date)
+}
+
 /// The names and the keep rule of the rolling backups (plan 5 decision 1). Days are UTC calendar days, as in the file names, and
 /// "the last 3 days" are today and the two days before it, relative to `now`.
 public enum BackupPolicy {
@@ -82,6 +90,27 @@ public enum BackupPolicy {
     public static func isStalePartial(fileName: String) -> Bool {
         partialSuffixes.contains { suffix in
             fileName.hasSuffix(suffix) && copy(fromFileName: String(fileName.dropLast(suffix.count))) != nil
+        }
+    }
+
+    /// Whether the launch copy is due. A launch crash loop or quick relaunches must not each add a regular copy, or a dozen of them push
+    /// every copy from before the bug out of the 10 hourly slots. So the launch copy is made only when there is no usable regular copy or
+    /// the newest usable one is at least `interval` old. Otherwise it is skipped and the next copy is due at that copy's date plus
+    /// `interval`. A copy dated more than `interval` after `now` (the clock moved back, or was wrong once) is ignored, so it can't switch
+    /// the rule off; `toDelete` still treats it as the newest copy. Pre-migration copies don't count.
+    public static func launchCopy(existing: [BackupCopy], now: Date) -> LaunchCopyDecision {
+        let usable = existing.filter { $0.kind == .regular && $0.date.timeIntervalSince(now) <= interval }
+        guard let newest = newest(usable) else { return .due }
+        if now.timeIntervalSince(newest.date) >= interval { return .due }
+        return .skip(nextCopyAt: max(newest.date.addingTimeInterval(interval), now))
+    }
+
+    /// Seconds to wait after the launch step before the first periodic copy: 0 for a due launch copy (made at once), else the time until
+    /// the skip's next copy date (never negative).
+    public static func waitBeforeFirstPeriodicCopy(_ decision: LaunchCopyDecision, now: Date) -> TimeInterval {
+        switch decision {
+        case .due: 0
+        case .skip(let next): max(next.timeIntervalSince(now), 0)
         }
     }
 

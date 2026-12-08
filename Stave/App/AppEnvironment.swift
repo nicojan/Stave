@@ -54,15 +54,13 @@ final class AppEnvironment {
     /// The rolling copies of the database in `<data folder>/Backups/`, started after launch maintenance.
     let backups: DatabaseBackups
 
-    /// Opens (creating if needed) the database and makes sure a profile exists, then runs the launch maintenance and, when asked, seeds
-    /// the sample, then starts the rolling backups. Throws `StoreError.newerSchema` without touching the file when the data was written
-    /// by a newer Stave, and `StoreError.backupFailed`, also without touching it, when the copy before a migration couldn't be made.
-    init(dataDirectory: URL, arcHome: URL, seedSample: Bool) throws {
-        try FileManager.default.createDirectory(at: dataDirectory, withIntermediateDirectories: true)
+    /// Builds the environment on the main actor from a database that `StaveDatabase.openInBackground` already opened (the refusal of newer
+    /// data and the pre-migration copy happen there, off the main thread). Makes sure a profile exists, runs the launch maintenance and,
+    /// when asked, seeds the sample, then starts the rolling backups. Both stay here: they are small, a few indexed statements.
+    init(database: StaveDatabase, dataDirectory: URL, arcHome: URL, seedSample: Bool) throws {
         if arcHome.lastPathComponent == LaunchArguments.isolatedArcHomeName, arcHome.deletingLastPathComponent().standardizedFileURL == dataDirectory.standardizedFileURL {
             try FileManager.default.createDirectory(at: arcHome, withIntermediateDirectories: true)
         }
-        let database = try StaveDatabase.open(at: StavePaths.databaseFile(in: dataDirectory), backupBeforeMigrating: true)
         let store = OrganizationStore(database: database)
         _ = try store.ensureDefaultProfile()
         try store.launchMaintenance()
@@ -173,8 +171,11 @@ final class AppEnvironment {
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads", isDirectory: true)
     }
 
-    /// Launches with the Debug options when given, else the real bundle id and Application Support folder.
-    static func live(options: DebugLaunchOptions) throws -> AppEnvironment {
+    /// Launches with the Debug options when given, else the real bundle id and Application Support folder. Opens the database off the main
+    /// actor (decision 2): a large file's pre-migration copy and migration never block it. Throws `StoreError.newerSchema` without touching
+    /// the file when the data was written by a newer Stave, and `StoreError.backupFailed`, also without touching it, when the copy before a
+    /// migration couldn't be made.
+    static func live(options: DebugLaunchOptions) async throws -> AppEnvironment {
         let directory: URL
         if let override = options.dataDirectory {
             directory = override
@@ -190,7 +191,10 @@ final class AppEnvironment {
             downloadsOverride = folder
         }
         #endif
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let database = try await StaveDatabase.openInBackground(at: StavePaths.databaseFile(in: directory), backupBeforeMigrating: true)
         return try AppEnvironment(
+            database: database,
             dataDirectory: directory,
             arcHome: options.arcHome ?? FileManager.default.homeDirectoryForCurrentUser,
             seedSample: options.seedSample

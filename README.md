@@ -14,7 +14,7 @@ In development, no release yet. The design is in `docs/superpowers/specs/2026-10
 
 ## Backups
 
-Stave keeps copies of its database in the `Backups` folder inside its data folder, `~/Library/Application Support/Stave` (`Stave-debug` for Debug builds). It makes one at launch, one every hour while it runs, and one before it updates the database to a newer format. It keeps the 10 newest hourly copies and the newest copy of each of the last 3 days, plus the newest copy made before an update. A copy holds your profiles, workspaces, tabs, pinned tabs, folders, archive and settings. It has no history or downloads list, so clearing history is never undone by restoring an old copy.
+Stave keeps copies of its database in the `Backups` folder inside its data folder, `~/Library/Application Support/Stave` (`Stave-debug` for Debug builds). It makes one at launch unless a copy was made in the last hour, one every hour while it runs, and one before it updates the database to a newer format. It keeps the 10 newest hourly copies and the newest copy of each of the last 3 days, plus the newest copy made before an update. A copy holds your profiles, workspaces, tabs, pinned tabs, folders, archive and settings. It has no history or downloads list, so clearing history is never undone by restoring an old copy.
 
 Stave has no restore command. To restore a copy by hand:
 

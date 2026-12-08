@@ -291,6 +291,159 @@ import Testing
         #expect(backups.lastSuccess == fixedNow)
         #expect(names(in: folder) == [BackupPolicy.fileName(at: fixedNow, kind: .regular)])
     }
+
+    // MARK: - Launch copy rule (carried fix 1)
+
+    private func poll(_ condition: () -> Bool) async throws {
+        for _ in 0..<250 where !condition() { try await Task.sleep(for: .milliseconds(20)) }
+    }
+
+    private func plantCopy(in folder: URL, minutesAgo: Double, kind: BackupKind = .regular) throws -> BackupCopy {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let date = fixedNow.addingTimeInterval(-minutesAgo * 60)
+        let name = BackupPolicy.fileName(at: date, kind: kind)
+        try Data("x".utf8).write(to: folder.appendingPathComponent(name))
+        return BackupCopy(fileName: name, date: date, kind: kind)
+    }
+
+    @Test func startSkipsTheLaunchCopyWhenARecentOneExists() async throws {
+        let (database, file) = try makeTempDatabase()
+        let folder = backupsFolder(beside: file)
+        let recent = try plantCopy(in: folder, minutesAgo: 30)
+        // A stale partial proves the launch step still prunes.
+        let partial = folder.appendingPathComponent(recent.fileName + ".partial")
+        try Data("x".utf8).write(to: partial)
+        let now = fixedNow
+        let backups = DatabaseBackups(database: database, folder: folder, now: { now })
+        backups.start()
+        try await poll { backups.lastSuccess != nil && !FileManager.default.fileExists(atPath: partial.path) }
+        backups.stop()
+
+        #expect(names(in: folder) == [recent.fileName])
+        #expect(backups.lastSuccess == recent.date)
+        #expect(backups.consecutiveFailures == 0)
+        #expect(backups.lastFailure == nil)
+    }
+
+    @Test func startMakesTheLaunchCopyWhenTheNewestIsTwoHoursOld() async throws {
+        let (database, file) = try makeTempDatabase()
+        let folder = backupsFolder(beside: file)
+        let old = try plantCopy(in: folder, minutesAgo: 120)
+        let now = fixedNow
+        let backups = DatabaseBackups(database: database, folder: folder, now: { now })
+        backups.start()
+        try await poll { backups.lastSuccess == now }
+        backups.stop()
+
+        #expect(Set(names(in: folder)) == [old.fileName, BackupPolicy.fileName(at: fixedNow, kind: .regular)])
+        #expect(backups.lastSuccess == fixedNow)
+    }
+
+    @Test func aPremigrationCopyDoesNotSkipTheLaunchCopy() async throws {
+        let (database, file) = try makeTempDatabase()
+        let folder = backupsFolder(beside: file)
+        let premigration = try plantCopy(in: folder, minutesAgo: 1, kind: .premigration)
+        let now = fixedNow
+        let backups = DatabaseBackups(database: database, folder: folder, now: { now })
+        backups.start()
+        try await poll { backups.lastSuccess == now }
+        backups.stop()
+
+        #expect(Set(names(in: folder)) == [premigration.fileName, BackupPolicy.fileName(at: fixedNow, kind: .regular)])
+    }
+
+    @Test func relaunchesInAnHourAddOneRegularCopy() async throws {
+        let (database, file) = try makeTempDatabase()
+        let folder = backupsFolder(beside: file)
+        let first = fixedNow
+        // Each launch is a new instance with its own clock reading, as a relaunch is.
+        func launch(minutesAfterFirst: Double) async throws {
+            let date = first.addingTimeInterval(minutesAfterFirst * 60)
+            let backups = DatabaseBackups(database: database, folder: folder, now: { date })
+            backups.start()
+            try await poll { backups.lastSuccess != nil }
+            backups.stop()
+            #expect(backups.consecutiveFailures == 0)
+        }
+        for minutes in [0.0, 10, 25, 50] { try await launch(minutesAfterFirst: minutes) }
+        #expect(names(in: folder) == [BackupPolicy.fileName(at: first, kind: .regular)])
+
+        try await launch(minutesAfterFirst: 61)
+        #expect(Set(names(in: folder)) == [
+            BackupPolicy.fileName(at: first, kind: .regular),
+            BackupPolicy.fileName(at: first.addingTimeInterval(61 * 60), kind: .regular),
+        ])
+    }
+
+    // MARK: - Opening off the main actor (carried fix 1)
+
+    private func olderFile(in parent: URL, upTo identifier: String? = nil) throws -> URL {
+        let folder = parent.deletingLastPathComponent().appendingPathComponent("older-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent(StavePaths.databaseFileName)
+        let migrations = StaveDatabase.makeMigrator().migrations
+        let queue = try DatabaseQueue(path: file.path)
+        try StaveDatabase.makeMigrator().migrate(queue, upTo: identifier ?? migrations[migrations.count - 2])
+        try queue.write { db in try Profile(name: "Before", sortIndex: 1).insert(db) }
+        try queue.close()
+        return file
+    }
+
+    @Test func openInBackgroundBacksUpThenMigrates() async throws {
+        let (database, file) = try makeTempDatabase()
+        try database.close()
+        let older = try olderFile(in: file)
+
+        let opened = try await StaveDatabase.openInBackground(at: older, backupBeforeMigrating: true)
+
+        let backups = backupsFolder(beside: older)
+        let copies = names(in: backups)
+        #expect(copies.count == 1)
+        #expect(copies.first.flatMap(BackupPolicy.copy(fromFileName:))?.kind == .premigration)
+        let latest = try #require(StaveDatabase.makeMigrator().migrations.last)
+        let applied = try await opened.writer.read { db in try StaveDatabase.makeMigrator().appliedIdentifiers(db) }
+        #expect(applied.contains(latest))
+        let profiles = try await opened.writer.read { db in try Profile.fetchAll(db).map(\.name) }
+        #expect(profiles == ["Before"])
+        try opened.close()
+    }
+
+    @Test func openInBackgroundRefusesNewerDataUntouched() async throws {
+        let (database, file) = try makeTempDatabase()
+        try database.close()
+        var migrator = DatabaseMigrator()
+        migrator.registerMigration("v1") { _ in }
+        migrator.registerMigration("v999") { db in try db.execute(sql: "CREATE TABLE future (id INTEGER)") }
+        let queue = try DatabaseQueue(path: file.path)
+        try migrator.migrate(queue)
+        try queue.close()
+        let before = try Data(contentsOf: file)
+
+        do {
+            _ = try await StaveDatabase.openInBackground(at: file, backupBeforeMigrating: true)
+            Issue.record("expected the newer schema to be refused")
+        } catch {
+            #expect(error as? StoreError == StoreError.newerSchema)
+        }
+        #expect(try Data(contentsOf: file) == before)
+        #expect(!FileManager.default.fileExists(atPath: backupsFolder(beside: file).path))
+    }
+
+    @Test func openInBackgroundFailedCopyLeavesTheFileUntouched() async throws {
+        let (database, file) = try makeTempDatabase()
+        try database.close()
+        let older = try olderFile(in: file, upTo: "v1")
+        try Data("x".utf8).write(to: backupsFolder(beside: older))
+        let before = try Data(contentsOf: older)
+
+        do {
+            _ = try await StaveDatabase.openInBackground(at: older, backupBeforeMigrating: true)
+            Issue.record("expected the failed copy to refuse the open")
+        } catch {
+            #expect(error as? StoreError == StoreError.backupFailed)
+        }
+        #expect(try Data(contentsOf: older) == before)
+    }
 }
 
 /// A Bool shared with a `@Sendable` closure.

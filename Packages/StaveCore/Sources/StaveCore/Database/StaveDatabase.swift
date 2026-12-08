@@ -16,8 +16,9 @@ public final class StaveDatabase: Sendable {
     /// A file carrying migrations this build does not know is refused before anything is written.
     /// With `backupBeforeMigrating`, a file that already existed, has migrations applied and is missing a known one is first copied to
     /// `<file's folder>/Backups/` as a pre-migration copy (after the newer-schema refusal, before the migration). If that copy fails,
-    /// open throws `StoreError.backupFailed` and the file is untouched. The copy runs synchronously, before launch shows any window,
-    /// because the migration must wait for it. The app passes `true`; tests and tools keep the default.
+    /// open throws `StoreError.backupFailed` and the file is untouched. The copy and the migration run synchronously on the calling
+    /// thread, because the migration must wait for the copy, so the app never calls this on the main actor: it calls
+    /// `openInBackground(at:backupBeforeMigrating:)`. The app passes `true`; tests and tools keep the default.
     public static func open(at fileURL: URL, backupBeforeMigrating: Bool = false) throws -> StaveDatabase {
         let fileManager = FileManager.default
         let folder = fileURL.deletingLastPathComponent()
@@ -36,6 +37,15 @@ public final class StaveDatabase: Sendable {
         let pool = try DatabasePool(path: fileURL.path, configuration: configuration)
         try makeMigrator().migrate(pool)
         return StaveDatabase(pool: pool)
+    }
+
+    /// `open(at:backupBeforeMigrating:)` on a background thread, so a large database's pre-migration copy and migration never block the
+    /// caller's actor (plan 5 decision 2). The result crosses actors as a `StaveDatabase`, which is `Sendable` because its only state is a
+    /// `DatabasePool`, GRDB's thread-safe connection pool. Errors are thrown unchanged (`StoreError.newerSchema`, `.backupFailed`, ...).
+    public static func openInBackground(at fileURL: URL, backupBeforeMigrating: Bool = false) async throws -> StaveDatabase {
+        try await Task.detached(priority: .userInitiated) {
+            try open(at: fileURL, backupBeforeMigrating: backupBeforeMigrating)
+        }.value
     }
 
     public func close() throws { try pool.close() }
