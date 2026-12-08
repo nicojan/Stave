@@ -26,11 +26,11 @@ struct StoreRemovalTimedOut: Error {}
 
 /// Resumes a continuation once, whichever of the work and its timer comes first.
 @MainActor
-private final class FirstAnswer {
-    private var continuation: CheckedContinuation<[UUID: any Error], Never>?
+private final class FirstAnswer<Result> {
+    private var continuation: CheckedContinuation<Result, Never>?
     var timer: Task<Void, Never>?
-    init(_ continuation: CheckedContinuation<[UUID: any Error], Never>) { self.continuation = continuation }
-    func finish(_ result: [UUID: any Error]) {
+    init(_ continuation: CheckedContinuation<Result, Never>) { self.continuation = continuation }
+    func finish(_ result: sending Result) {
         guard let continuation else { return }
         self.continuation = nil
         timer?.cancel()
@@ -53,13 +53,18 @@ public final class StoreRemoval {
     /// The most recently queued run; the next one waits for it.
     private var tail: Task<Void, Never>?
     private let timeout: Duration
+    private let listingTimeout: Duration
 
     /// `remove` tries to remove every store it is given and returns the failures only, by ID (empty when all went). A run that has not
     /// answered after `timeout` counts as failed for every store it was given, which stay pending, so one callback that never returns can't
-    /// stall every later deletion.
-    public init(store: OrganizationStore, timeout: Duration = .seconds(120), remove: @escaping @MainActor ([UUID]) async -> [UUID: any Error]) {
+    /// stall every later deletion. The launch check's listing gets `listingTimeout` for the same reason.
+    public init(
+        store: OrganizationStore, timeout: Duration = .seconds(120), listingTimeout: Duration = .seconds(30),
+        remove: @escaping @MainActor ([UUID]) async -> [UUID: any Error]
+    ) {
         self.store = store
         self.timeout = timeout
+        self.listingTimeout = listingTimeout
         self.remove = remove
     }
 
@@ -73,7 +78,8 @@ public final class StoreRemoval {
     /// The launch check: every store on the "to verify" list that WebKit still lists is removed again (it goes back to pending, and stays
     /// there if that fails); every one it no longer lists is forgotten. Then what is pending is retried, as `runPending` does. `listing`
     /// is asked only when something is recorded, and only recorded IDs are acted on, whatever else it lists. Reports nothing but a failure
-    /// to read or update the lists.
+    /// to read or update the lists. A listing that doesn't answer within `listingTimeout` counts as unknown: the recorded stores stay
+    /// recorded for the next launch, one line is logged, and the pending retry still runs; a late answer is ignored.
     public func verifyAtLaunch(listing: @escaping @MainActor () async -> Set<UUID>) async throws {
         try await queued { [self] in
             if let error = await verifyNow(listing: listing) { return error }
@@ -91,17 +97,33 @@ public final class StoreRemoval {
         if let error = await run.value { throw error }
     }
 
-    private func verifyNow(listing: @MainActor () async -> Set<UUID>) async -> StoreRemovalError? {
+    private func verifyNow(listing: @escaping @MainActor () async -> Set<UUID>) async -> StoreRemovalError? {
         do {
             let recorded = try store.storesToVerify()
             guard !recorded.isEmpty else { return nil }
-            let listed = await listing()
+            guard let listed = await listingWithinLimit(listing) else {
+                NSLog("Stave: WebKit's list of website data stores did not answer; \(recorded.count) removed store(s) stay recorded for the next launch")
+                return nil
+            }
             let again = recorded.filter { listed.contains($0) }
             if !again.isEmpty { NSLog("Stave: \(again.count) removed website data store(s) are still listed by WebKit; removing again") }
             try store.storesVerified(clear: recorded.filter { !listed.contains($0) }, again: again)
             return nil
         } catch {
             return StoreRemovalError(failures: [:], bookkeeping: error)
+        }
+    }
+
+    /// The listing, or nil when it doesn't answer within the limit (the late answer is then ignored).
+    private func listingWithinLimit(_ listing: @escaping @MainActor () async -> Set<UUID>) async -> Set<UUID>? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Set<UUID>?, Never>) in
+            let answer = FirstAnswer(continuation)
+            let limit = listingTimeout
+            answer.timer = Task { @MainActor in
+                try? await Task.sleep(for: limit)
+                answer.finish(nil)
+            }
+            Task { @MainActor in answer.finish(await listing()) }
         }
     }
 

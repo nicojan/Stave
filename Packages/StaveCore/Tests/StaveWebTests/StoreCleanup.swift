@@ -23,16 +23,22 @@ enum StoreCleanup {
     }
 
     /// Runs `body` with a fresh profile ID, then removes that profile's store. The test's pages and host are locals of `body`, so they are
-    /// released when it returns; a local of the test itself would keep the store in use and make the removal fail (R2-M1).
+    /// released when it returns or throws; a local of the test itself would keep the store in use and make the removal fail (R2-M1). The
+    /// store is removed either way, and a thrown error then goes on to the caller.
     static func withProfile(_ body: (UUID) async throws -> Void) async throws {
         let profile = UUID()
-        try await body(profile)
-        await remove([profile])
+        try await scoped([profile]) { try await body(profile) }
     }
 
-    /// Runs `body`, then removes the stores of `ids`, which `body` opened. Everything `body` made is released when it returns.
+    /// Runs `body`, then removes the stores of `ids`, which `body` opened, whether it returned or threw (the error is rethrown after the
+    /// removal). Everything `body` made is released by then.
     static func scoped(_ ids: [UUID], _ body: () async throws -> Void) async throws {
-        try await body()
+        do {
+            try await body()
+        } catch {
+            await remove(ids)
+            throw error
+        }
         await remove(ids)
     }
 

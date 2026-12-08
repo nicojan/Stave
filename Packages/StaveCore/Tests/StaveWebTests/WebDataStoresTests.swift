@@ -213,6 +213,29 @@ struct WebDataStoresTests {
         #expect(!(await WebDataStores.listedIdentifiers().contains(id)))
     }
 
+    private struct BodyFailure: Error {}
+
+    /// Carried fix 3, problem B: a `withProfile` body that throws still has its store removed, and its error reaches the caller.
+    @Test func aThrowingTestBodyStillLeavesNoStoreBehind() async throws {
+        var opened: UUID?
+        var caught: (any Error)?
+        do {
+            try await StoreCleanup.withProfile { profile in
+                opened = profile
+                let stores = WebDataStores()
+                await use(stores, profile)
+                #expect(await storeIsListed(profile)) // control: the store exists while the body runs
+                throw BodyFailure()
+            }
+            Issue.record("the body's error was swallowed")
+        } catch {
+            caught = error
+        }
+        #expect(caught is BodyFailure)
+        let id = try #require(opened)
+        #expect(!(await storeIsListed(id)))
+    }
+
     private struct TransientFailure: Error {}
 }
 }

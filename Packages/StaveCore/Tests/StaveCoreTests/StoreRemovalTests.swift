@@ -18,8 +18,8 @@ struct StoreRemovalTests {
         var suspensions = 0
     }
 
-    private func removal(_ store: OrganizationStore, _ log: Log, timeout: Duration = .seconds(120)) -> StoreRemoval {
-        StoreRemoval(store: store, timeout: timeout) { ids in
+    private func removal(_ store: OrganizationStore, _ log: Log, timeout: Duration = .seconds(120), listingTimeout: Duration = .seconds(30)) -> StoreRemoval {
+        StoreRemoval(store: store, timeout: timeout, listingTimeout: listingTimeout) { ids in
             log.removed.append(ids)
             log.active += 1
             log.mostActive = max(log.mostActive, log.active)
@@ -328,6 +328,70 @@ struct StoreRemovalTests {
         // The next run is not stuck behind the hung one.
         try await removal(store, Log()).runPending()
         #expect(try store.storesToVerify() == [doomed.dataStoreID])
+    }
+
+    // MARK: - Carried fix 3: a listing that never answers
+
+    /// The listing "never" answers (120 s, far above the 50 ms limit, so only a regression waits for it); the injected limit decides how soon
+    /// the launch check gives up, and nothing asserts a time. `started` gets a value the moment the listing is asked, so a test can wait for
+    /// that event instead of guessing.
+    private func hangingListing(started: AsyncStream<Void>.Continuation? = nil) -> @MainActor () async -> Set<UUID> {
+        {
+            started?.yield()
+            try? await Task.sleep(for: .seconds(120))
+            return []
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aListingThatNeverAnswersLeavesTheRecordedStoresAndStillRetriesPending() async throws {
+        let (store, _, _, doomed) = try fixture()
+        let log = Log()
+        _ = try store.deleteProfile(doomed.id)
+        try await removal(store, log).runPending() // the store is now on the "to verify" list
+        let later = try store.createProfile(name: "Later")
+        _ = try store.deleteProfile(later.id) // and another is pending
+        log.removed = []
+        let impatient = StoreRemoval(store: store, listingTimeout: .milliseconds(50)) { ids in
+            log.removed.append(ids)
+            return [:]
+        }
+        try await impatient.verifyAtLaunch(listing: hangingListing())
+        #expect(log.removed == [[later.dataStoreID]]) // pending retried
+        #expect(try store.storesToVerify().sorted { $0.uuidString < $1.uuidString } == [doomed.dataStoreID, later.dataStoreID].sorted { $0.uuidString < $1.uuidString })
+        #expect(try store.pendingStoreRemovals().isEmpty)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aDeletionQueuedBehindAHungListingCompletes() async throws {
+        let (store, _, _, doomed) = try fixture()
+        let log = Log()
+        _ = try store.deleteProfile(doomed.id)
+        let removal = removal(store, log, listingTimeout: .milliseconds(50))
+        try await removal.runPending()
+        let other = try store.createProfile(name: "Other")
+        _ = try store.deleteProfile(other.id)
+        log.removed = []
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let launch = Task { try await removal.verifyAtLaunch(listing: hangingListing(started: signal)) }
+        for await _ in started { break } // the launch check is now stuck inside the listing
+        try await removal.runPending(reporting: [other.dataStoreID]) // so this deletion really sits behind it
+        try await launch.value
+        #expect(try store.pendingStoreRemovals().isEmpty)
+        #expect(log.removed == [[other.dataStoreID]])
+    }
+
+    @Test func aLateListingAnswerIsIgnored() async throws {
+        let (store, _, _, doomed) = try fixture()
+        let log = Log()
+        _ = try store.deleteProfile(doomed.id)
+        let removal = removal(store, log, listingTimeout: .milliseconds(50))
+        try await removal.runPending()
+        log.removed = []
+        let id = doomed.dataStoreID
+        try await removal.verifyAtLaunch(listing: { try? await Task.sleep(for: .seconds(2)); return [id] })
+        try await Task.sleep(for: .milliseconds(2500)) // let the late answer arrive
+        #expect(try store.storesToVerify() == [id]) // unchanged: neither cleared nor sent back to pending
+        #expect(try store.pendingStoreRemovals().isEmpty)
+        #expect(log.removed.isEmpty)
     }
 
     // MARK: - R2-L2: a late message stays on its own pane
