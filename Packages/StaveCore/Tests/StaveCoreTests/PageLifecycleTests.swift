@@ -441,6 +441,23 @@ struct PageLifecycleTests {
         #expect(Set(last.leftWithoutWindow.flatMap { $0 }).isSuperset(of: [essential.id, only.id]))
     }
 
+    /// Carried fix 2: closing a window reads each other window's listing once, however many tabs it closes with.
+    @Test func closingAWindowReadsEachListingOnce() throws {
+        let world = try makeWorld()
+        let listedElsewhere = try world.tab("shared")
+        for name in ["x", "y", "z"] { _ = try world.tab(name) }
+        let closing = try world.window()
+        var reads = 0
+        world.livePages.setListing(for: UUID()) { reads += 1; return [listedElsewhere.id] }
+        let pages = TitleFlusher(store: world.store)
+        closing.pages = pages
+        closing.windowWillClose()
+        #expect(reads == 1)
+        let reported = Set(pages.leftWithoutWindow.flatMap { $0 })
+        #expect(!reported.contains(listedElsewhere.id), "a tab another window lists stays waiting")
+        #expect(reported.count == 3, "the rest are handed on")
+    }
+
     /// R1-8: every way a tab is archived flushes its title first, so the archive keeps it.
     @Test func removingPinnedAndEssentialFlushesTitlesBeforeTheArchive() throws {
         let world = try makeWorld()

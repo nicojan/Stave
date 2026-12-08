@@ -796,7 +796,8 @@ public final class BrowserWindowModel: CommandBarWindow {
         markSelectedTabLeft() // closing the window leaves its selected tab
         livePages.windowClosed(windowID)
         // R1-3: only tabs no open window lists (an Essential or a shared workspace's tab stays waiting for the window that still lists it).
-        let unshown = Self.allTabs(in: snapshot).map(\.id).filter { livePages.owner(of: $0) == nil && !livePages.isListed($0) }
+        let listed = livePages.listedTabs()
+        let unshown = Self.allTabs(in: snapshot).map(\.id).filter { livePages.owner(of: $0) == nil && !listed.contains($0) }
         if !unshown.isEmpty { pages?.tabsLeftWithoutWindow(unshown) }
     }
 }

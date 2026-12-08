@@ -72,8 +72,6 @@ public final class PageHost {
     @ObservationIgnored var mediaCheck: @MainActor (WKWebView) async -> Bool = PageHost.isBusyWithMedia
     /// Seam for tests: how long one hidden page may take to answer the media check before it counts as busy.
     @ObservationIgnored var mediaCheckLimit: Duration = .seconds(5)
-    /// Pages whose media check from an earlier hibernation round has not returned (by identity, so a remade page is asked afresh).
-    @ObservationIgnored private var unfinishedMediaChecks: Set<ObjectIdentifier> = []
     /// Seam for tests: runs a page's trailing title write after its delay. The default sleeps; tests run the work by hand.
     @ObservationIgnored var titleScheduler: @MainActor (TimeInterval, @escaping @MainActor () -> Void) -> Void = LivePage.sleepThenRun
     /// Set by the app: whether the tab's page has pop-ups open, which keeps it from hibernating (ruling R14).
@@ -341,15 +339,16 @@ public final class PageHost {
         if page.isShown { return false }
         if delegates[page.tabID]?.pendingDialogs ?? 0 > 0 { return true }
         // R1-6: a check from an earlier round that never returned is still out; asking again would only pile up abandoned checks.
-        let checked = ObjectIdentifier(page)
-        if unfinishedMediaChecks.contains(checked) { return true }
-        unfinishedMediaChecks.insert(checked)
+        // The flag lives on the page instance, so it dies with the page on every close, unload or hibernate path, and a remade page for
+        // the same tab starts clear.
+        if page.isMediaCheckOutstanding { return true }
+        page.isMediaCheckOutstanding = true
         let check = mediaCheck, webView = page.webView, limit = mediaCheckLimit
         return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             let once = ResumeOnce(continuation)
-            Task { @MainActor in
+            Task { @MainActor [weak page] in
                 let busy = await check(webView)
-                self.unfinishedMediaChecks.remove(checked)
+                page?.isMediaCheckOutstanding = false // this page only: a late answer never touches a page that replaced it
                 once.resume(busy)
             }
             Task { @MainActor in

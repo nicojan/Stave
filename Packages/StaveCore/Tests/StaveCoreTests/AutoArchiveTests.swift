@@ -296,6 +296,18 @@ struct AutoArchiveTests {
         #expect(livePages.shownTabs.isEmpty)
     }
 
+    /// Carried fix 2: `listedTabs` is the union of every window's listing, and each listing is read once per call.
+    @Test func listedTabsUnionsEveryListingReadingEachOnce() {
+        let registry = LivePageRegistry()
+        let (a, b, c) = (UUID(), UUID(), UUID())
+        var reads = [0, 0]
+        registry.setListing(for: UUID()) { reads[0] += 1; return [a, b] }
+        registry.setListing(for: UUID()) { reads[1] += 1; return [b, c] }
+        #expect(registry.listedTabs() == [a, b, c])
+        #expect(reads == [1, 1])
+        #expect(LivePageRegistry().listedTabs().isEmpty)
+    }
+
     @Test func registryListsEveryShownTab() {
         let registry = LivePageRegistry()
         let (a, b, c) = (UUID(), UUID(), UUID())

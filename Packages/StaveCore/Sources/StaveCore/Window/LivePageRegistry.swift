@@ -79,9 +79,9 @@ public final class LivePageRegistry {
         listings[windowID] = listing
     }
 
-    /// Whether any open window lists the tab.
-    public func isListed(_ tabID: UUID) -> Bool {
-        listings.values.contains { $0().contains(tabID) }
+    /// Every tab any open window lists. Each window's listing is read once.
+    public func listedTabs() -> Set<UUID> {
+        listings.values.reduce(into: Set<UUID>()) { $0.formUnion($1()) }
     }
 
     public func tabRemoved(_ tabID: UUID) {

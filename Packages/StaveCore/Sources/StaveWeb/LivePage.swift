@@ -109,6 +109,8 @@ public final class LivePage {
     /// A trailing title write has been asked for and hasn't run yet: no second one is asked for.
     @ObservationIgnored private var titleFlushScheduled = false
     @ObservationIgnored public private(set) var isClosed = false
+    /// R1-6: a media check asked of this page (by hibernation or idle archiving) has not returned. Kept on the instance so it can't outlive the page.
+    @ObservationIgnored var isMediaCheckOutstanding = false
     /// Test hook: the stored `interactionState` was set on the web view instead of loading the URL.
     @ObservationIgnored private(set) var didRestoreState = false
     /// While true, KVO changes are ignored and nothing is written: the restored item was refused or is

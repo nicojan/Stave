@@ -487,4 +487,89 @@ extension WebKitTests.PageHostTests {
         }
         host.close(page.tabID)
     }
+
+    /// Carried fix 2: a media check that never returns, then the page is closed or unloaded. A new page for the same tab is asked afresh
+    /// and reads idle, not busy because of the old check.
+    @Test(arguments: [true, false]) func aPageRemadeAfterAStuckCheckIsNotReadBusy(close: Bool) async throws {
+        let host = makeHost()
+        host.mediaCheckLimit = .milliseconds(20)
+        let tabID = UUID()
+        let stuck = host.page(for: request(tabID, url: ""), writer: writer)
+        let stuckView = stuck.webView
+        host.mediaCheck = { webView in
+            if webView === stuckView { await withCheckedContinuation { (_: CheckedContinuation<Void, Never>) in } }
+            return false
+        }
+        let busyTabs = await host.busyTabs(among: [tabID])
+        #expect(busyTabs == [tabID], "the stuck check counts as busy")
+        #expect(stuck.isMediaCheckOutstanding)
+        if close { host.close(tabID) } else { host.unload(tabID) }
+        let remade = host.page(for: request(tabID, url: ""), writer: writer)
+        #expect(remade !== stuck)
+        #expect(!remade.isMediaCheckOutstanding, "the old check's state is not the new page's")
+        let busyAfter = await host.busyTabs(among: [tabID])
+        #expect(busyAfter.isEmpty, "the new page is asked and answers idle")
+        clock.date += HibernationPolicy.idleLimit + 1
+        await host.hibernateIdle()
+        #expect(host.existingPage(tabID) == nil, "and it can be hibernated")
+    }
+
+    /// Carried fix 2: a stuck check holds its page weakly, so a closed page is freed although its check never returns.
+    @Test func aStuckCheckDoesNotKeepAClosedPageAlive() async throws {
+        let host = makeHost()
+        host.mediaCheckLimit = .milliseconds(20)
+        let tabID = UUID()
+        weak var weakPage: LivePage?
+        do {
+            let stuck = host.page(for: request(tabID, url: ""), writer: writer)
+            weakPage = stuck
+            host.mediaCheck = { _ in
+                await withCheckedContinuation { (_: CheckedContinuation<Void, Never>) in }
+                return false
+            }
+            let busy = await host.busyTabs(among: [tabID])
+            #expect(busy == [tabID])
+        }
+        host.close(tabID)
+        let freed = try await waitUntil { weakPage == nil }
+        #expect(freed, "the stuck check doesn't keep the closed page alive")
+    }
+
+    /// Carried fix 2: a check that returns after its page was replaced doesn't clear (or set) the new page's state.
+    @Test func aLateCheckDoesNotTouchTheReplacementPage() async throws {
+        let host = makeHost()
+        host.mediaCheckLimit = .milliseconds(20)
+        let tabID = UUID()
+        let old = host.page(for: request(tabID, url: ""), writer: writer)
+        let oldView = old.webView
+        let release = ContinuationBox()
+        host.mediaCheck = { webView in
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                if webView === oldView { release.old = continuation } else { release.new = continuation }
+            }
+            return false
+        }
+        let firstBusy = await host.busyTabs(among: [tabID])
+        #expect(firstBusy == [tabID], "the old page's check timed out and counts as busy")
+        let oldCheck = try #require(release.old)
+        host.close(tabID)
+        let replacement = host.page(for: request(tabID, url: ""), writer: writer)
+        let busyTabs = await host.busyTabs(among: [tabID])
+        #expect(busyTabs == [tabID])
+        #expect(replacement.isMediaCheckOutstanding)
+        oldCheck.resume()
+        let oldCleared = try await waitUntil { !old.isMediaCheckOutstanding }
+        #expect(oldCleared, "the old check's answer was delivered to the old page")
+        #expect(replacement.isMediaCheckOutstanding, "the old page's late answer leaves the new page's check outstanding")
+        release.new?.resume()
+        let cleared = try await waitUntil { !replacement.isMediaCheckOutstanding }
+        #expect(cleared, "the new page's own answer clears it")
+        host.close(tabID)
+    }
+}
+
+/// Holds the continuations of two media checks that haven't answered.
+@MainActor private final class ContinuationBox {
+    var old: CheckedContinuation<Void, Never>?
+    var new: CheckedContinuation<Void, Never>?
 }
