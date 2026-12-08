@@ -19,10 +19,7 @@ struct StaveApp: App {
             )
         }
             .commands {
-                CommandGroup(replacing: .appTermination) {
-                    Button(PageChromeText.quitMenuItem) { delegate.quit() }
-                        .standardShortcut(.quit, state: state)
-                }
+                AppMenuCommands(delegate: delegate)
                 CommandGroup(replacing: .newItem) {
                     Button(CommandBarText.newTabMenuItem) { delegate.newTab() }
                         .standardShortcut(.newTab, state: state)
@@ -68,6 +65,30 @@ struct StaveApp: App {
                 TabCommands(delegate: delegate)
                 WorkspacesCommands(delegate: delegate)
             }
+    }
+}
+
+/// The app menu's Quit Stave (⌘Q), and Settings… (⌘,) while the database is still opening, kept in one `Commands` value so the scene's
+/// `.commands` stays within the ten direct children Xcode 26 (CI) accepts. While the open is in flight the system's Settings item is replaced
+/// by a button that stays enabled and records the request; the delegate opens Settings when launch completes (carried fix 4). Once launch has
+/// completed nothing replaces `.appSettings`, so the app menu holds SwiftUI's own Settings item and ⌘, behave exactly as before. The button's
+/// `openSettings` is captured by value, as the fallback if the delegate finds no Settings item to run.
+private struct AppMenuCommands: Commands {
+    let delegate: AppDelegate
+    private var state: AppMenuState { delegate.menuState }
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some Commands {
+        if !state.launchCompleted {
+            CommandGroup(replacing: .appSettings) {
+                Button(PageChromeText.settingsMenuItem) { delegate.chooseSettings(open: { [openSettings] in openSettings() }) }
+                    .standardShortcut(.settings, state: state)
+            }
+        }
+        CommandGroup(replacing: .appTermination) {
+            Button(PageChromeText.quitMenuItem) { delegate.quit() }
+                .standardShortcut(.quit, state: state)
+        }
     }
 }
 

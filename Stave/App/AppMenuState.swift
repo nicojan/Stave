@@ -6,6 +6,8 @@ import StaveCore
 /// The app delegate keeps it current; SwiftUI's `.commands` and the Settings scene observe it.
 @MainActor @Observable
 final class AppMenuState {
+    /// True once launch has completed. Until then the app menu's Settings item is Stave's button that records the request; after it, nothing replaces SwiftUI's own Settings item.
+    var launchCompleted = false
     var workspaceItems: [WorkspaceSwitchItem] = []
     /// Nil until the store is open.
     var shortcuts: WorkspaceShortcutsSetting?

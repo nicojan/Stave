@@ -7,7 +7,7 @@ public enum PageChromeText {
     public static let loadingLabel = "Loading"
     /// The content area with no tab selected.
     public static let noSelection = "No tab selected"
-    /// Settings while the store is not open.
+    /// Settings while the store is not open. Effectively unreachable (a choice during the open waits for it, a failed launch quits); kept as a safety net.
     public static let dataNotOpen = "Stave's data is not open."
     /// The sidebar's width handle, for VoiceOver.
     public static let sidebarWidth = "Sidebar width"
@@ -25,6 +25,7 @@ public enum PageChromeText {
     // MARK: - App menus and alerts
 
     public static let quitMenuItem = "Quit Stave"
+    public static let settingsMenuItem = "Settings…"
     public static let newWindowMenuItem = "New Window"
     public static let closeTabMenuItem = "Close Tab"
     public static let closeWindowMenuItem = "Close Window"

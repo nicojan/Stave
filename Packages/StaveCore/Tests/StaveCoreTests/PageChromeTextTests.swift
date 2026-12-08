@@ -17,6 +17,7 @@ struct PageChromeTextTests {
         #expect(PageChromeText.noSelection == "No tab selected")
         #expect(PageChromeText.dataNotOpen == "Stave's data is not open.")
         #expect(PageChromeText.sidebarWidth == "Sidebar width")
+        #expect(PageChromeText.settingsMenuItem == "Settings…")
         #expect(PageChromeText.sidebarWidthValue(260.7) == "260 points")
     }
 

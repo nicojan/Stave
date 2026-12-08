@@ -29,6 +29,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var autoArchiveTimer: AutoArchiveTimer?
     /// Links and files from other apps that arrived before launch completed (decision 7); see `AppDelegate+Links.swift`.
     let pendingLinks = PendingLinks()
+    /// Settings chosen while the database was opening (carried fix 4), and the action that opens the scene.
+    private var settingsRequest = SettingsOpenRequest()
+    private var openSettingsScene: (@MainActor () -> Void)?
 
     /// The default quit handler would refuse with a sheet up, and the first-run sheet cannot be dismissed, so ours ends the sheets first.
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -100,6 +103,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             observeKeyWindow()
             for state in windows { try open(state, environment: environment) }
             launchCompleted = true
+            menuState.launchCompleted = true
             // A tab a window shows when the window set is saved (and so at quit) counts as viewed then, for idle archiving.
             environment.session.selectedTabIDs = { [weak self] in self?.controllers.compactMap(\.model.selectedTabID) ?? [] }
             let archiveTimer = AutoArchiveTimer(environment: environment, controllers: { [weak self] in self?.controllers ?? [] })
@@ -110,9 +114,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             refreshWorkspaceMenu()
             environment.session.enableSaving() // a failed launch never reaches here, so it never writes
         } catch let failure as LaunchArguments.Failure {
+            settingsLaunchFailed()
             presentLaunchArgumentFailure(failure)
             return
         } catch {
+            settingsLaunchFailed()
             presentOpenFailure(error)
             return
         }
@@ -120,6 +126,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
         observeDefaultBrowser()
         openPendingLinks()
+        settingsLaunchCompleted()
+    }
+
+    /// Settings… was chosen from the button the app menu shows while the database opens (or, racing the menu's rebuild, just after). Before
+    /// launch completes it waits, as in Chrome, and opens once launch completes. `open` is SwiftUI's `openSettings`, captured by value.
+    func chooseSettings(open: @escaping @MainActor () -> Void) {
+        let step = settingsRequest.chosen(launchCompleted: launchCompleted)
+        settingsRequest = step.request
+        switch step.action {
+        case .openNow: open(); NSApp.activate(ignoringOtherApps: true) // never through the menu item: it may still be this button
+        case .wait: openSettingsScene = open
+        case .none: break
+        }
+    }
+
+    /// Launch finished: a waiting request is fulfilled on the next main-actor turn, after the launch body (and `openPendingLinks`) has
+    /// finished, so the menu has rebuilt with SwiftUI's own Settings item and the window comes up in front of the browser windows.
+    private func settingsLaunchCompleted() {
+        let step = settingsRequest.launchCompleted()
+        settingsRequest = step.request
+        let fallback = openSettingsScene
+        openSettingsScene = nil
+        guard step.action == .openNow else { return }
+        Task { @MainActor [weak self] in self?.openSettingsWindow(fallback: fallback) }
+    }
+
+    private func settingsLaunchFailed() {
+        settingsRequest = settingsRequest.launchFailed()
+        openSettingsScene = nil
+    }
+
+    /// Runs the app menu's Settings item (SwiftUI's own, by title or ⌘,) through public AppKit API; with none found, the stored `openSettings`.
+    private func openSettingsWindow(fallback: (@MainActor () -> Void)?) {
+        if let (menu, index) = settingsMenuItem() {
+            menu.performActionForItem(at: index)
+        } else if let fallback {
+            fallback()
+        } else {
+            NSLog("Stave: Settings was chosen during the open but no way to open it was found")
+            return
+        }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// The item's title is ours or SwiftUI's own ("Settings…", or with three dots), or its key is ⌘,. Enablement is not required.
+    private func isSettingsItem(_ item: NSMenuItem) -> Bool {
+        let titles = [PageChromeText.settingsMenuItem, "Settings\u{2026}", "Settings..."]
+        return titles.contains(item.title) || (item.keyEquivalent == "," && item.keyEquivalentModifierMask.contains(.command))
+    }
+
+    private func settingsMenuItem() -> (menu: NSMenu, index: Int)? {
+        for top in NSApp.mainMenu?.items ?? [] {
+            guard let menu = top.submenu else { continue }
+            if let index = menu.items.firstIndex(where: { isSettingsItem($0) }) {
+                return (menu, index)
+            }
+        }
+        return nil
     }
 
     /// Stave stays open with no windows, as Safari, Chrome and Firefox do (decision 31). The last window closed stays in the saved set until
