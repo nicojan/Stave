@@ -150,8 +150,14 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
     var pendingURL: URL?
     /// The hosts of the subframe navigations allowed since the last main-frame commit, which may ask for HTTP credentials (`PageDelegate+Auth`).
     var allowedFrameHosts: [String] = []
-    /// A main-frame navigation was allowed and has neither committed nor failed: `pendingURL`'s host may ask for credentials meanwhile.
+    /// A main-frame navigation was allowed and has neither committed nor failed.
     var mainFrameProvisional = false
+    /// WebKit started that navigation (or followed its redirect): `pendingURL`'s host may ask for credentials meanwhile. One that was allowed
+    /// but stopped before it started gets no callback at all, so being allowed is not enough.
+    var mainFrameStarted = false
+    /// The started navigation that the one just allowed replaces, or redirects, and its site: when it proves replaced, its sign-in
+    /// questions go, as Chrome drops the old prompt when a new main-frame navigation starts (`LoginTabHelper::DidStartNavigation`).
+    private var superseded: (navigation: ObjectIdentifier, site: String)?
     /// The `WKNavigation` WebKit started for the navigation that is provisional now; nil until it starts (allowing a navigation clears it).
     /// A failure ends the provisional state only when it is this navigation's, so a replaced navigation's late cancel can't end its successor.
     var provisionalNavigation: ObjectIdentifier?
@@ -379,8 +385,10 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
 
     /// Content blocking follows the site being opened, before its load starts (ruling R6).
     private func allowMainFrame(_ url: String, page: LivePage) {
+        if let provisionalNavigation, let site = pendingSite { superseded = (provisionalNavigation, site) }
         pendingURL = URL(string: url)
         mainFrameProvisional = true
+        mainFrameStarted = false
         provisionalNavigation = nil
         host?.updateBlocking(for: page, navigatingTo: url)
         // Set for what the navigation sends. On macOS 15 and 26 the first request of a page-started navigation is built before this runs and
@@ -418,7 +426,9 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
         page?.committed()
         // The old document's frames and the pending navigation are over: only the committed page's own site may ask for credentials now.
         mainFrameProvisional = false
+        mainFrameStarted = false
         provisionalNavigation = nil
+        superseded = nil
         allowedFrameHosts = []
         // Zoom follows the committed site, or goes back to 100 % (decision 12), so it never leaks to another site.
         if let page { host?.applyStoredZoom(to: page) }
@@ -434,7 +444,20 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
     /// WebKit started the navigation the policy just allowed: from now on its failure, and only its failure, ends the provisional state.
     func navigationStarted(_ navigation: ObjectIdentifier?) {
         guard mainFrameProvisional else { return }
+        // The same navigation again is a redirect of it, not a replacement.
+        if superseded?.navigation != navigation { dropSupersededSignIns() }
+        superseded = nil
         provisionalNavigation = navigation
+        mainFrameStarted = true
+    }
+
+    /// The site of the main-frame navigation last allowed.
+    private var pendingSite: String? { pendingURL.flatMap { SiteHost.normalized($0.absoluteString) } }
+
+    private func dropSupersededSignIns() {
+        guard let site = superseded?.site else { return }
+        superseded = nil
+        events?.cancelWaitingAuthQuestions(tabID: tabID, site: site)
     }
 
     public func webView(_ webView: WKWebView, didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!) {
@@ -452,11 +475,12 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
     }
 
     /// The current navigation failing, with any error code (a stop, Esc or `window.stop()` is a cancel), ends the provisional state and drops
-    /// the sign-ins waiting for its host. A cancel of a navigation that was already replaced ends nothing: its successor is the one waiting.
+    /// the sign-ins waiting for its host. A cancel of a navigation that was already replaced drops only its own sign-ins: its successor is the one waiting.
     /// A failure we can't place (no navigation recorded) ends the state unless it is a cancel.
     func provisionalNavigationFailed(_ navigation: ObjectIdentifier?, error: Error) {
         let nsError = error as NSError
         let isCancel = nsError.domain == NSURLErrorDomain && nsError.code == NSURLErrorCancelled
+        if let navigation, navigation == superseded?.navigation { dropSupersededSignIns() }
         let isCurrent: Bool
         if let navigation, let provisionalNavigation {
             isCurrent = navigation == provisionalNavigation
@@ -464,8 +488,9 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
             isCurrent = !isCancel
         }
         if isCurrent {
-            let site = pendingURL.flatMap { SiteHost.normalized($0.absoluteString) }
+            let site = pendingSite
             mainFrameProvisional = false
+            mainFrameStarted = false
             provisionalNavigation = nil
             if let site { events?.cancelWaitingAuthQuestions(tabID: tabID, site: site) }
             // A load that fails or is stopped leaves the committed page shown: its site's agent goes back on.

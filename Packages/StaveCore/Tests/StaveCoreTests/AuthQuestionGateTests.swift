@@ -75,10 +75,10 @@ struct AuthQuestionGateTests {
     @Test func sameSpaceIsOneQuestion() async {
         let gate = AuthQuestionGate()
         let hand = HandAnswered()
-        let first = Task { await gate.ask(space, document: 1) { await hand.perform() } }
+        let first = Task { await gate.ask(space, site: "example.com", userLoad: 1) { await hand.perform() } }
         await settle { hand.waitingCount == 1 }
-        let second = Task { await gate.ask(space, document: 1) { await hand.perform() } }
-        let third = Task { await gate.ask(space, document: 1) { await hand.perform() } }
+        let second = Task { await gate.ask(space, site: "example.com", userLoad: 1) { await hand.perform() } }
+        let third = Task { await gate.ask(space, site: "example.com", userLoad: 1) { await hand.perform() } }
         await settle { gate.openCount == 1 }
         for _ in 0..<50 { await Task.yield() }
         hand.answer(reply)
@@ -92,9 +92,9 @@ struct AuthQuestionGateTests {
     @Test func aCancelReachesEveryWaiter() async {
         let gate = AuthQuestionGate()
         let hand = HandAnswered()
-        let first = Task { await gate.ask(space, document: 1) { await hand.perform() } }
+        let first = Task { await gate.ask(space, site: "example.com", userLoad: 1) { await hand.perform() } }
         await settle { hand.waitingCount == 1 }
-        let second = Task { await gate.ask(space, document: 1) { await hand.perform() } }
+        let second = Task { await gate.ask(space, site: "example.com", userLoad: 1) { await hand.perform() } }
         for _ in 0..<50 { await Task.yield() }
         hand.answer(.cancelled)
         #expect(await first.value == nil)
@@ -111,45 +111,69 @@ struct AuthQuestionGateTests {
             AuthSpace(host: "example.org", scheme: "https", realm: "test", method: NSURLAuthenticationMethodHTTPBasic, isProxy: false),
             AuthSpace(host: "example.com", scheme: "https", realm: "test", method: NSURLAuthenticationMethodHTTPBasic, isProxy: true),
         ]
-        var tasks = [Task { await gate.ask(space, document: 1) { await hand.perform() } }]
-        for other in others { tasks.append(Task { await gate.ask(other, document: 1) { await hand.perform() } }) }
+        var tasks = [Task { await gate.ask(space, site: "example.com", userLoad: 1) { await hand.perform() } }]
+        for other in others { tasks.append(Task { await gate.ask(other, site: "example.com", userLoad: 1) { await hand.perform() } }) }
         await settle { hand.waitingCount == 5 }
         #expect(hand.asked == 5)
         hand.answer(reply)
         for task in tasks { #expect(await task.value == ann) }
     }
 
-    /// H2 (b): three cancels in one document, and the fourth challenge is refused without asking, until a new document commits.
-    @Test func threeCancelsStopTheQuestionsUntilANewDocument() async {
+    /// H2 (b): three cancels on one site, and the fourth challenge is refused without asking, until the user loads the page again.
+    @Test func threeCancelsStopTheQuestionsUntilTheUserLoadsAgain() async {
         let gate = AuthQuestionGate()
         let hand = HandAnswered()
         for _ in 0..<AuthQuestionGate.cancelLimit {
-            let task = Task { await gate.ask(space, document: 1) { await hand.perform() } }
+            let task = Task { await gate.ask(space, site: "example.com", userLoad: 1) { await hand.perform() } }
             await settle { hand.waitingCount == 1 }
             hand.answer(.cancelled)
             #expect(await task.value == nil)
         }
         #expect(hand.asked == 3)
         let refusedSpace = space
-        let refused = await releasedOutcome(of: { await gate.ask(refusedSpace, document: 1) { await hand.perform() } }, hand: hand)
+        let refused = await releasedOutcome(of: { await gate.ask(refusedSpace, site: "example.com", userLoad: 1) { await hand.perform() } }, hand: hand)
         #expect(refused == nil)
         let other = AuthSpace(host: "example.org", scheme: "https", realm: nil, method: NSURLAuthenticationMethodHTTPBasic, isProxy: false)
-        let refusedOther = await releasedOutcome(of: { await gate.ask(other, document: 1) { await hand.perform() } }, hand: hand)
+        let refusedOther = await releasedOutcome(of: { await gate.ask(other, site: "example.com", userLoad: 1) { await hand.perform() } }, hand: hand)
         #expect(refusedOther == nil)
         #expect(hand.asked == 3)
-        // The main frame committed a new navigation: asking resumes.
-        let next = Task { await gate.ask(space, document: 2) { await hand.perform() } }
+        // Another site the page went to has its own count.
+        let elsewhere = Task { await gate.ask(other, site: "example.org", userLoad: 1) { await hand.perform() } }
         await settle { hand.waitingCount == 1 }
+        hand.answer(nil)
+        #expect(await elsewhere.value == nil)
         #expect(hand.asked == 4)
+        // The user reloaded or typed an address: asking resumes.
+        let next = Task { await gate.ask(space, site: "example.com", userLoad: 2) { await hand.perform() } }
+        await settle { hand.waitingCount == 1 }
+        #expect(hand.asked == 5)
         hand.answer(reply)
         #expect(await next.value == ann)
+    }
+
+    /// Signing in clears the site's count, as in Firefox.
+    @Test func signingInStartsTheCountAgain() async {
+        let gate = AuthQuestionGate()
+        let hand = HandAnswered()
+        let replies: [AuthReply?] = [.cancelled, .cancelled, reply, .cancelled, .cancelled, .cancelled]
+        for next in replies {
+            let task = Task { await gate.ask(space, site: "example.com", userLoad: 1) { await hand.perform() } }
+            await settle { hand.waitingCount == 1 }
+            hand.answer(next)
+            _ = await task.value
+        }
+        #expect(hand.asked == 6)
+        let refusedSpace = space
+        let refused = await releasedOutcome(of: { await gate.ask(refusedSpace, site: "example.com", userLoad: 1) { await hand.perform() } }, hand: hand)
+        #expect(refused == nil)
+        #expect(hand.asked == 6)
     }
 
     @Test func anAnswerIsNotACancel() async {
         let gate = AuthQuestionGate()
         let hand = HandAnswered()
         for _ in 0..<6 {
-            let task = Task { await gate.ask(space, document: 1) { await hand.perform() } }
+            let task = Task { await gate.ask(space, site: "example.com", userLoad: 1) { await hand.perform() } }
             await settle { hand.waitingCount == 1 }
             hand.answer(reply)
             #expect(await task.value == ann)
@@ -164,22 +188,22 @@ struct AuthQuestionGateTests {
         var tasks: [Task<AuthAnswer?, Never>] = []
         for index in 0..<AuthQuestionGate.waitingLimit {
             let own = AuthSpace(host: "example.com", scheme: "https", realm: "r\(index)", method: NSURLAuthenticationMethodHTTPBasic, isProxy: false)
-            tasks.append(Task { await gate.ask(own, document: 1) { await hand.perform() } })
+            tasks.append(Task { await gate.ask(own, site: "example.com", userLoad: 1) { await hand.perform() } })
         }
         await settle { hand.waitingCount == 5 }
         let sixth = AuthSpace(host: "example.com", scheme: "https", realm: "r5", method: NSURLAuthenticationMethodHTTPBasic, isProxy: false)
         // A joiner of an open question still joins, though the cap is reached.
-        let joiner = Task { await gate.ask(AuthSpace(host: "example.com", scheme: "https", realm: "r0", method: NSURLAuthenticationMethodHTTPBasic, isProxy: false), document: 1) { await hand.perform() } }
+        let joiner = Task { await gate.ask(AuthSpace(host: "example.com", scheme: "https", realm: "r0", method: NSURLAuthenticationMethodHTTPBasic, isProxy: false), site: "example.com", userLoad: 1) { await hand.perform() } }
         for _ in 0..<50 { await Task.yield() }
         #expect(gate.openCount == 5)
         // The sixth is refused: it returns nil with nothing asked, and the release answers the five open ones.
-        let refusedSixth = await releasedOutcome(of: { await gate.ask(sixth, document: 1) { await hand.perform() } }, hand: hand)
+        let refusedSixth = await releasedOutcome(of: { await gate.ask(sixth, site: "example.com", userLoad: 1) { await hand.perform() } }, hand: hand)
         #expect(refusedSixth == nil)
         #expect(hand.asked == 5)
         for task in tasks { #expect(await task.value == ann) }
         #expect(await joiner.value == ann)
         // Room again once they are answered.
-        let again = Task { await gate.ask(sixth, document: 1) { await hand.perform() } }
+        let again = Task { await gate.ask(sixth, site: "example.com", userLoad: 1) { await hand.perform() } }
         await settle { hand.waitingCount == 1 }
         hand.answer(reply)
         #expect(await again.value == ann)
@@ -190,14 +214,14 @@ struct AuthQuestionGateTests {
         let gate = AuthQuestionGate()
         let hand = HandAnswered()
         for _ in 0..<(AuthQuestionGate.cancelLimit + 2) {
-            let task = Task { await gate.ask(space, document: 1) { await hand.perform() } }
+            let task = Task { await gate.ask(space, site: "example.com", userLoad: 1) { await hand.perform() } }
             await settle { hand.waitingCount == 1 }
             hand.answer(nil)
             #expect(await task.value == nil)
         }
         #expect(hand.asked == 5)
         // Still asking: a user's answer goes through.
-        let next = Task { await gate.ask(space, document: 1) { await hand.perform() } }
+        let next = Task { await gate.ask(space, site: "example.com", userLoad: 1) { await hand.perform() } }
         await settle { hand.waitingCount == 1 }
         hand.answer(reply)
         #expect(await next.value == ann)
@@ -210,14 +234,14 @@ struct AuthQuestionGateTests {
         let hand = HandAnswered()
         let replies: [AuthReply?] = [.cancelled, nil, .cancelled, nil, .cancelled]
         for next in replies {
-            let task = Task { await gate.ask(space, document: 1) { await hand.perform() } }
+            let task = Task { await gate.ask(space, site: "example.com", userLoad: 1) { await hand.perform() } }
             await settle { hand.waitingCount == 1 }
             hand.answer(next)
             #expect(await task.value == nil)
         }
         #expect(hand.asked == 5)
         let refusedSpace = space
-        let refused = await releasedOutcome(of: { await gate.ask(refusedSpace, document: 1) { await hand.perform() } }, hand: hand)
+        let refused = await releasedOutcome(of: { await gate.ask(refusedSpace, site: "example.com", userLoad: 1) { await hand.perform() } }, hand: hand)
         #expect(refused == nil)
         #expect(hand.asked == 5)
     }
@@ -230,8 +254,8 @@ struct AuthQuestionGateTests {
         let secure = AuthSpace(host: "example.com", scheme: "HTTPS", realm: "test", method: NSURLAuthenticationMethodHTTPBasic, isProxy: false)
         #expect(plain != secure)
         #expect(secure == space)
-        let first = Task { await gate.ask(plain, document: 1) { await hand.perform() } }
-        let second = Task { await gate.ask(secure, document: 1) { await hand.perform() } }
+        let first = Task { await gate.ask(plain, site: "example.com", userLoad: 1) { await hand.perform() } }
+        let second = Task { await gate.ask(secure, site: "example.com", userLoad: 1) { await hand.perform() } }
         await settle { hand.waitingCount == 2 }
         #expect(hand.asked == 2)
         hand.answer(reply)

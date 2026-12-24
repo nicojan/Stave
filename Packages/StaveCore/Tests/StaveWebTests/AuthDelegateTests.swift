@@ -75,6 +75,7 @@ extension WebKitTests.PageDelegateTests {
         let (host, page, delegate) = try authPage()
         events.authAnswer = AuthAnswer(user: "a", password: "b")
         #expect(delegate.decide(NavigationRequest("https://example.net/private", type: .linkActivated)) == .allow)
+        delegate.navigationStarted(nil)
         _ = await delegate.webView(page.webView, respondTo: challenge(host: "example.net"))
         #expect(events.authQuestions.first?.challenge.host == "example.net")
         host.close(page.tabID)
@@ -234,8 +235,9 @@ extension WebKitTests.PageDelegateTests {
         host.close(page.tabID)
     }
 
-    /// H2 (b): after three cancels on a document, the fourth challenge gets no sheet; a new main-frame commit asks again.
-    @Test func threeCancelsStopTheSheetsUntilANewCommit() async throws {
+    /// H2 (b): after three cancels on a document, the fourth challenge gets no sheet; a commit alone (a page
+    /// that reloads itself) doesn't ask again, the user's reload does.
+    @Test func threeCancelsStopTheSheetsUntilTheUserReloads() async throws {
         let (host, page, delegate) = try authPage()
         events.authAnswer = nil
         for _ in 0..<3 {
@@ -247,8 +249,11 @@ extension WebKitTests.PageDelegateTests {
         #expect(refused == .rejectProtectionSpace)
         #expect(credential == nil)
         #expect(events.authQuestions.count == 3)
-        delegate.webView(page.webView, didCommit: nil)
         events.authAnswer = AuthAnswer(user: "ann", password: "secret")
+        delegate.webView(page.webView, didCommit: nil)
+        _ = await delegate.webView(page.webView, respondTo: challenge(host: "example.com"))
+        #expect(events.authQuestions.count == 3)
+        page.webView.reload()
         let (asked, _) = await delegate.webView(page.webView, respondTo: challenge(host: "example.com"))
         #expect(events.authQuestions.count == 4)
         #expect(asked == .useCredential)
@@ -322,18 +327,22 @@ extension WebKitTests.PageDelegateTests {
         host.close(page.tabID)
     }
 
-    /// Item 1: a replaced navigation's late cancel ends nothing, whichever of the successor's start and the cancel arrives first.
-    @Test func replacedNavigationsCancelEndsNothing() async throws {
+    /// Item 1: a replaced navigation's late cancel doesn't end its successor's right to ask, whichever of the successor's start and the cancel
+    /// arrives first. The replaced navigation's own sign-ins go once, at the first of the two.
+    @Test func replacedNavigationDropsOnlyItsOwnSignIns() async throws {
         let (host, page, delegate) = try authPage()
         events.authAnswer = AuthAnswer(user: "a", password: "b")
         let first = NSObject()
         let second = NSObject()
+        let third = NSObject()
         let cancelled = NSError(domain: NSURLErrorDomain, code: NSURLErrorCancelled)
         // The cancel arrives after the successor started.
         #expect(delegate.decide(NavigationRequest("https://example.net/a", type: .linkActivated)) == .allow)
         delegate.navigationStarted(ObjectIdentifier(first))
         #expect(delegate.decide(NavigationRequest("https://example.org/b", type: .linkActivated)) == .allow)
+        #expect(events.cancelledAuthSites.isEmpty)
         delegate.navigationStarted(ObjectIdentifier(second))
+        #expect(events.cancelledAuthSites == ["example.net"])
         delegate.provisionalNavigationFailed(ObjectIdentifier(first), error: cancelled)
         #expect(delegate.mainFrameProvisional)
         let (late, _) = await delegate.webView(page.webView, respondTo: challenge(host: "example.org"))
@@ -342,9 +351,69 @@ extension WebKitTests.PageDelegateTests {
         #expect(delegate.decide(NavigationRequest("https://example.net/c", type: .linkActivated)) == .allow)
         delegate.provisionalNavigationFailed(ObjectIdentifier(second), error: cancelled)
         #expect(delegate.mainFrameProvisional)
+        #expect(events.cancelledAuthSites == ["example.net", "example.org"])
+        delegate.navigationStarted(ObjectIdentifier(third))
         let (early, _) = await delegate.webView(page.webView, respondTo: challenge(host: "example.net"))
         #expect(early == .useCredential)
-        #expect(events.cancelledAuthSites.isEmpty)
+        #expect(events.cancelledAuthSites == ["example.net", "example.org"])
+        host.close(page.tabID)
+    }
+
+    /// A navigation allowed but stopped before WebKit started it gets no callback: its host never gains the right to ask.
+    @Test func navigationThatNeverStartsGivesNoRightToAsk() async throws {
+        let (host, page, delegate) = try authPage()
+        events.authAnswer = AuthAnswer(user: "a", password: "b")
+        #expect(delegate.decide(NavigationRequest("https://example.net/private", type: .linkActivated)) == .allow)
+        let (disposition, _) = await delegate.webView(page.webView, respondTo: challenge(host: "example.net"))
+        #expect(disposition == .rejectProtectionSpace)
+        #expect(events.authQuestions.isEmpty)
+        host.close(page.tabID)
+    }
+
+    /// A real 401, for a load Stave starts and for a link to another host: WebKit reports the start before the challenge, so both ask.
+    @Test func realChallengesAskOnceTheNavigationStarted() async throws {
+        let server = try await LoopbackServer()
+        defer { server.stop() }
+        let host = makeHost()
+        let page = host.page(for: request(), writer: writer)
+        events.authAnswer = nil
+        host.loadTyped(server.url("/auth"), in: page.tabID)
+        #expect(try await waitUntil { page.commitCount == 1 && !page.webView.isLoading })
+        #expect(events.authQuestions.map(\.challenge.host) == ["127.0.0.1:\(server.port)"])
+        // The page shown stays the top site here, so only the started navigation's own right lets localhost ask.
+        let shown = server.url("/auth")
+        try delegate(of: page).currentTopURL = { URL(string: shown) }
+        _ = try await page.webView.evaluateJavaScript("location.href = 'http://localhost:\(server.port)/auth'; 0")
+        #expect(try await waitUntil { page.commitCount == 2 })
+        #expect(events.authQuestions.map(\.challenge.host) == ["127.0.0.1:\(server.port)", "localhost:\(server.port)"])
+        host.close(page.tabID)
+    }
+
+    /// A page can't get a fresh count of cancels by moving through addresses it makes up.
+    @Test func madeUpAddressesShareTheirSitesCount() {
+        #expect(PageDelegate.cancelSite("https://www.example.com:8443/a") == "example.com")
+        #expect(PageDelegate.cancelSite("blob:https://example.com/0d2f") == "example.com")
+        #expect(PageDelegate.cancelSite("blob:https://example.com/91ac") == "example.com")
+        #expect(PageDelegate.cancelSite("blob:null/0d2f") == PageDelegate.cancelSite("blob:null/91ac"))
+        #expect(PageDelegate.cancelSite("about:blank") == PageDelegate.cancelSite("blob:null/91ac"))
+        #expect(PageDelegate.cancelSite("file:///a.html") == PageDelegate.cancelSite("file:///b.html"))
+    }
+
+    /// A 401 page that reloads itself asks three times, then no more, until the user reloads.
+    @Test func selfReloading401StopsAskingUntilTheUserReloads() async throws {
+        let server = try await LoopbackServer()
+        defer { server.stop() }
+        let host = makeHost()
+        let page = host.page(for: request(), writer: writer)
+        events.authAnswer = nil
+        host.loadTyped(server.url("/auth-loop"), in: page.tabID)
+        #expect(try await waitUntil { page.commitCount >= 6 })
+        #expect(events.authQuestions.count == 3)
+        page.webView.reload()
+        #expect(try await waitUntil { events.authQuestions.count == 6 })
+        let commits = page.commitCount
+        #expect(try await waitUntil { page.commitCount >= commits + 3 })
+        #expect(events.authQuestions.count == 6)
         host.close(page.tabID)
     }
 
@@ -358,9 +427,15 @@ extension WebKitTests.PageDelegateTests {
         delegate.navigationStarted(ObjectIdentifier(navigation))
         // The 302's policy check, then WebKit's redirect callback for the same navigation.
         #expect(delegate.decide(NavigationRequest("https://example.org/b", type: .other)) == .allow)
+        let (before, _) = await delegate.webView(page.webView, respondTo: challenge(host: "example.org"))
+        #expect(before == .rejectProtectionSpace)
         delegate.navigationRedirected(ObjectIdentifier(navigation))
+        let (redirected, _) = await delegate.webView(page.webView, respondTo: challenge(host: "example.org"))
+        #expect(redirected == .useCredential)
+        #expect(events.cancelledAuthSites.isEmpty)
         delegate.provisionalNavigationFailed(ObjectIdentifier(navigation), error: cancelled)
         #expect(!delegate.mainFrameProvisional)
+        #expect(!delegate.mainFrameStarted)
         let (disposition, _) = await delegate.webView(page.webView, respondTo: challenge(host: "example.org"))
         #expect(disposition == .rejectProtectionSpace)
         #expect(events.cancelledAuthSites == ["example.org"])
@@ -410,6 +485,7 @@ extension WebKitTests.PageDelegateTests {
         let (host, page, delegate) = try authPage()
         events.authAnswer = AuthAnswer(user: "a", password: "b")
         #expect(delegate.decide(NavigationRequest("https://example.net/private", type: .linkActivated)) == .allow)
+        delegate.navigationStarted(nil)
         let (during, _) = await delegate.webView(page.webView, respondTo: challenge(host: "example.net"))
         #expect(during == .useCredential)
         // The navigation failed: its host is a stranger again (the top document is still example.com).
@@ -418,6 +494,7 @@ extension WebKitTests.PageDelegateTests {
         #expect(afterFailure == .rejectProtectionSpace)
         // A new one is allowed and then commits; the top document stays example.com in this test, so its host is a stranger again.
         #expect(delegate.decide(NavigationRequest("https://example.net/next", type: .linkActivated)) == .allow)
+        delegate.navigationStarted(nil)
         delegate.webView(page.webView, didCommit: nil)
         let (afterCommit, _) = await delegate.webView(page.webView, respondTo: challenge(host: "example.net"))
         #expect(afterCommit == .rejectProtectionSpace)

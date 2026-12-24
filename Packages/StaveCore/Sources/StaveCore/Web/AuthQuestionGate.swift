@@ -24,9 +24,11 @@ public struct AuthSpace: Hashable, Sendable {
 /// - Challenges for the same space that arrive while its question is open join it: one sheet answers them all, and every waiter gets the
 ///   same answer.
 /// - At most `waitingLimit` different questions are open at once; a challenge beyond that is refused without asking.
-/// - After `cancelLimit` questions the user cancelled in one document (`document`, the page's main-frame commit count), every later
-///   challenge is refused without asking until the page commits a new document. Only the user's Cancel counts: a question the system
-///   dropped (stale page, commit, failed load, closed tab) has no reply (nil) and costs nothing.
+/// - After `cancelLimit` questions the user cancelled on one site (`site`, the page's committed site), every later challenge there is
+///   refused without asking until the user reloads the page or enters an address (`userLoad` changes), or signs in on that site. The count
+///   lives through the page's own navigations, so a 401 page that reloads itself can't ask for ever: Firefox's rule
+///   (`PromptAbuseHelper` in `LoginManagerAuthPrompter.sys.mjs`; Chrome has no count). Only the user's Cancel counts: a question the
+///   system dropped (stale page, commit, failed load, closed tab) has no reply (nil) and costs nothing.
 ///
 /// A refused, dropped or cancelled challenge all give nil: the caller sends `.rejectProtectionSpace`.
 @MainActor
@@ -35,8 +37,8 @@ public final class AuthQuestionGate {
     public static let waitingLimit = 5
 
     private var open: [AuthSpace: [CheckedContinuation<AuthReply?, Never>]] = [:]
-    private var document: Int?
-    private var cancels = 0
+    private var userLoad: Int?
+    private var cancels: [String: Int] = [:]
 
     public init() {}
 
@@ -44,26 +46,32 @@ public final class AuthQuestionGate {
     public var openCount: Int { open.count }
 
     /// The answer for `space`. `perform` asks the user (it is called only for the question's first challenge): the user's reply, or nil when
-    /// the system dropped the question.
-    public func ask(_ space: AuthSpace, document current: Int, perform: @MainActor () async -> AuthReply?) async -> AuthAnswer? {
-        guard let reply = await reply(space, document: current, perform: perform), case .signedIn(let answer) = reply else { return nil }
+    /// the system dropped the question. `userLoad` counts the loads the user started in this page (`LivePage.userLoadCount`).
+    public func ask(_ space: AuthSpace, site: String, userLoad: Int, perform: @MainActor () async -> AuthReply?) async -> AuthAnswer? {
+        guard let reply = await reply(space, site: site, userLoad: userLoad, perform: perform), case .signedIn(let answer) = reply else { return nil }
         return answer
     }
 
-    private func reply(_ space: AuthSpace, document current: Int, perform: @MainActor () async -> AuthReply?) async -> AuthReply? {
-        if document != current {
-            document = current
-            cancels = 0
+    private func reply(_ space: AuthSpace, site: String, userLoad current: Int, perform: @MainActor () async -> AuthReply?) async -> AuthReply? {
+        if userLoad != current {
+            userLoad = current
+            cancels = [:]
         }
-        guard cancels < Self.cancelLimit else { return nil }
+        guard cancels[site, default: 0] < Self.cancelLimit else { return nil }
         if open[space] != nil {
             return await withCheckedContinuation { open[space]?.append($0) }
         }
         guard open.count < Self.waitingLimit else { return nil }
         open[space] = []
         let reply = await perform()
-        // The user's Cancel counts against the document it was asked in, not a newer one.
-        if reply == .cancelled, document == current { cancels += 1 }
+        // A reply to a question from before the user's latest load says nothing about that load.
+        if userLoad == current {
+            switch reply {
+            case .cancelled: cancels[site, default: 0] += 1
+            case .signedIn: cancels[site] = nil
+            case nil: break
+            }
+        }
         let joined = open.removeValue(forKey: space) ?? []
         for waiter in joined { waiter.resume(returning: reply) }
         return reply

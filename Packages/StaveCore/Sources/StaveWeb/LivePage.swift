@@ -129,6 +129,9 @@ public final class LivePage {
     /// Stave loaded this page by itself (a restored tab, or a stored tab shown again), and the user hasn't clicked, typed, reloaded or
     /// navigated in it since: it may not download (walkthrough fix 2), so a reopened page can't save a file with no click.
     @ObservationIgnored public private(set) var awaitsUserAction = false
+    /// How many loads the user started here (Reload, a typed address, an opened file), as opposed to the page's own navigations: a new value lets the page ask
+    /// for a sign-in again after repeated cancels (`AuthQuestionGate`).
+    @ObservationIgnored private(set) var userLoadCount = 0
     @ObservationIgnored var lastShownAt: Date
     /// The folder (or the file alone) this tab's opened file may read, set by `PageHost.loadFile`. In memory only, never stored: a user-clicked
     /// `file:` link inside it opens (decision 6).
@@ -155,12 +158,19 @@ public final class LivePage {
         blockingHost = SiteHost.normalized(request.url)
         observe()
         (webView as? PageWebView)?.onUserAction = { [weak self] in self?.userActed() }
+        (webView as? PageWebView)?.onUserReload = { [weak self] in self?.userStartedLoad() }
     }
 
-    /// The user clicked or typed in the page, or reloaded, went back or forward, or typed an address for it. The app calls it for a user
-    /// command that loads the page without `reload()` (Reload after a failed first load).
+    /// The user clicked or typed in the page, or reloaded, went back or forward, or typed an address for it.
     public func userActed() {
         awaitsUserAction = false
+    }
+
+    /// The user reloaded the page or entered an address for it, which also counts as acting on it. The app calls it for a user command that
+    /// loads the page without `reload()` (Reload after a failed first load).
+    public func userStartedLoad() {
+        userActed()
+        userLoadCount += 1
     }
 
     /// Restores the stored back/forward list, or loads the stored URL once the navigation policy allows it.

@@ -3,7 +3,8 @@ import Network
 
 /// A real HTTP listener on 127.0.0.1 for tests that must see the request header WebKit sends (`navigator.userAgent` can't show it).
 /// Each request is recorded; `/hang…` is never answered (a load that stays pending); `/link` answers a page with a link to
-/// `http://localhost:<port>/next` (another host, same listener); every other path answers a small page.
+/// `http://localhost:<port>/next` (another host, same listener); `/auth…` answers 401 with a Basic challenge (`/auth-loop`'s page
+/// reloads itself); every other path answers a small page.
 final class LoopbackServer: @unchecked Sendable {
     struct Request: Sendable, Equatable {
         let path: String
@@ -100,6 +101,12 @@ final class LoopbackServer: @unchecked Sendable {
         if hangs { held.append(connection) }
         lock.unlock()
         if hangs { return }
+        if path.hasPrefix("/auth") {
+            let page = path == "/auth-loop" ? "<title>401</title><script>setTimeout(() => location.reload(), 50)</script>" : "<title>401</title>"
+            let refusal = "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"test\"\r\nContent-Type: text/html\r\nContent-Length: \(page.utf8.count)\r\nConnection: close\r\n\r\n\(page)"
+            connection.send(content: Data(refusal.utf8), completion: .contentProcessed { _ in connection.cancel() })
+            return
+        }
         let body = path == "/link"
             ? "<title>link</title><a id=\"go\" href=\"http://localhost:\(port)/next\">go</a>"
             : "<title>ok</title>ok"

@@ -18,8 +18,10 @@ public final class PageWebView: WKWebView {
     /// What the link menu's last choice asked for.
     enum LinkMenuChoice: Equatable { case newTab, newWindow }
 
-    /// Called on a click or key press in the page, and on reload, back and forward (which the app's commands call): the user acting on it.
+    /// Called on a click or key press in the page, and on back and forward (which the app's commands call): the user acting on it.
     var onUserAction: (() -> Void)?
+    /// Called on `reload()` and `reloadFromOrigin()`, which only the app's commands call; a page's `location.reload()` never comes here.
+    var onUserReload: (() -> Void)?
     /// The host's clock, so tests can age a choice.
     var now: () -> Date = Date.init
     private var choice: (kind: LinkMenuChoice, at: Date)?
@@ -90,12 +92,12 @@ public final class PageWebView: WKWebView {
     }
 
     @discardableResult override public func reload() -> WKNavigation? {
-        onUserAction?()
+        onUserReload?()
         return super.reload()
     }
 
     @discardableResult override public func reloadFromOrigin() -> WKNavigation? {
-        onUserAction?()
+        onUserReload?()
         return super.reloadFromOrigin()
     }
 

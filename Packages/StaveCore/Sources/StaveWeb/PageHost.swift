@@ -134,7 +134,7 @@ public final class PageHost {
     /// Opens an address the user typed (normalised by the app first), judged with source `.typed`.
     public func loadTyped(_ address: String, in tabID: UUID) {
         guard let page = pages[tabID], let delegate = delegates[tabID] else { return }
-        page.userActed()
+        page.userStartedLoad()
         switch NavigationPolicy.decide(address, isMainFrame: true, source: .typed) {
         case .allow:
             guard let url = URL(string: address) else {
@@ -163,7 +163,7 @@ public final class PageHost {
     /// as the user acting on the page.
     public func loadFile(_ file: URL, in tabID: UUID) {
         guard let page = pages[tabID] else { return }
-        page.userActed()
+        page.userStartedLoad()
         let resolvedFile = OpenedFile.resolved(file)
         let access = OpenedFile.readAccessURL(for: resolvedFile, home: homeDirectory)
         let folder = access.path

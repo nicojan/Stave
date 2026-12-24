@@ -18,8 +18,8 @@ extension PageDelegate {
     /// Stave shows as nothing). An answer is kept for the session (`.forSession`, in memory; a private window's store keeps it in memory
     /// only), as Safari does without "remember", so the sheet doesn't come back for every subresource of the site.
     ///
-    /// Challenges of one protection space on this page share one sheet, at most five different ones wait, and after three cancels in a
-    /// document none is asked until the next one (`AuthQuestionGate`): a page can't lock the window with an endless loop of sheets.
+    /// Challenges of one protection space on this page share one sheet, at most five different ones wait, and after three cancels on a
+    /// site none is asked until the user reloads, enters an address or signs in (`AuthQuestionGate`): a page can't lock the window with an endless loop of sheets.
     public func webView(_ webView: WKWebView, respondTo challenge: URLAuthenticationChallenge) async -> (URLSession.AuthChallengeDisposition, URLCredential?) {
         let space = challenge.protectionSpace
         guard AuthChallenge.handling(method: space.authenticationMethod) == .ask else { return (.performDefaultHandling, nil) }
@@ -33,7 +33,9 @@ extension PageDelegate {
         let key = AuthSpace(host: asking.host, scheme: space.protocol, realm: space.realm, method: space.authenticationMethod, isProxy: asking.isProxy)
         let commits = page.commitCount
         let tabID = tabID
-        let answer = await authGate.ask(key, document: commits) { await events.askAuth(tabID: tabID, challenge: asking) }
+        // Cancels count against the site shown (as Firefox's do), or the asking server while the tab has shown none.
+        let site = page.lastCommittedURL.map(Self.cancelSite) ?? Self.siteKey(asking.host)
+        let answer = await authGate.ask(key, site: site, userLoad: page.userLoadCount) { await events.askAuth(tabID: tabID, challenge: asking) }
         // The question may have waited for its tab: an answer for a page that was since closed, remade or navigated is not sent on.
         guard let answer, !page.isClosed, host?.existingPage(self.tabID) === page, page.commitCount == commits else { return (.rejectProtectionSpace, nil) }
         return (.useCredential, URLCredential(user: answer.user, password: answer.password, persistence: .forSession))
@@ -45,20 +47,28 @@ extension PageDelegate {
     }
 
     /// WebKit doesn't say which resource asked. A proxy the Mac is set to use may ask. Anything else: Stave asks only for the top page's
-    /// site, a main-frame navigation it allowed that is still provisional, or a subframe navigation it allowed since the last commit; any
+    /// site, a main-frame navigation it allowed that has started and is still provisional, or a subframe navigation it allowed since the last commit; any
     /// other challenge (an image or script from another site, or a "proxy" the system doesn't name) gets no sheet, as in mainstream
     /// browsers, so a page can't put a sign-in prompt for a site over a page that is not that site's.
     private func mayAsk(_ space: URLProtectionSpace) -> Bool {
         if space.isProxy(), SystemProxy.isProxyHost(space.host, in: proxySettings()) { return true }
         let key = Self.hostKey(space.host)
         if let top = topURL?.absoluteString, Self.siteKey(top) == key { return true }
-        if mainFrameProvisional, let pending = pendingURL?.absoluteString, Self.siteKey(pending) == key { return true }
+        if mainFrameStarted, let pending = pendingURL?.absoluteString, Self.siteKey(pending) == key { return true }
         return allowedFrameHosts.contains(key)
     }
 
     /// The site key for a host name (a protection space's host, with no brackets around an IPv6 address), matching `siteKey` of an address.
     static func hostKey(_ host: String) -> String {
         siteKey(SystemProxy.hostKey(host))
+    }
+
+    /// The site a page's cancelled sign-ins count against. A `blob:` address counts as the site that made it, and every address with no host
+    /// is one site, so a page can't get a fresh count by moving through addresses it makes up.
+    static func cancelSite(_ url: String) -> String {
+        let address = URLScheme.scheme(of: url) == "blob" ? String(url.drop { $0 != ":" }.dropFirst()) : url
+        guard ["http", "https"].contains(URLScheme.scheme(of: address)) else { return "" }
+        return SiteHost.normalized(address) ?? ""
     }
 
     /// The same site key for a host and for an address: `HostText`'s, else the lowercased text.
