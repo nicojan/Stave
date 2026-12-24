@@ -42,6 +42,7 @@ private final class FirstAnswer<Result> {
 /// the transaction that deletes the rows (`OrganizationStore.pendingStoreRemovals`); a store that was busy is retried by the next deletion or
 /// the next launch. A removal WebKit calls successful is not yet trusted (a late cookie flush can recreate files): the ID moves to a "to
 /// verify" list, and the next launch (`verifyAtLaunch`) forgets it only when WebKit no longer lists the store, removing it again otherwise.
+/// A recorded ID that a live profile or container uses is never removed (`OrganizationStore.removableStores`).
 /// It never sweeps stores against rows, only IDs it recorded: restoring an older backup would otherwise delete the store of a newer profile.
 ///
 /// One instance serves the whole app, and its runs are serialized: a second run waits for the first, so two removals never race on one
@@ -129,7 +130,7 @@ public final class StoreRemoval {
 
     private func runNow(reporting: Set<UUID>) async -> StoreRemovalError? {
         let ids: [UUID]
-        do { ids = try store.pendingStoreRemovals() } catch { return StoreRemovalError(failures: [:], bookkeeping: error) }
+        do { ids = try store.removableStores() } catch { return StoreRemovalError(failures: [:], bookkeeping: error) }
         guard !ids.isEmpty else { return nil }
         let failures = await removeWithinLimit(ids)
         let quiet = failures.filter { !reporting.contains($0.key) }

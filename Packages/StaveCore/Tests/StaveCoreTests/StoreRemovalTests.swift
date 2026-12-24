@@ -288,6 +288,21 @@ struct StoreRemovalTests {
         #expect(try store.storesToVerify().isEmpty)
     }
 
+    /// A recorded ID that a live profile or container uses is never removed, from either list; the others still go.
+    @Test func aLiveRowsStoreIsNeverRemoved() async throws {
+        let (store, _, keep, doomed) = try fixture()
+        let container = try store.createContainer(profileID: keep.id, name: "Bank", colorHex: "#336699")
+        let log = Log()
+        _ = try store.deleteProfile(doomed.id)
+        let live = [keep.dataStoreID, container.dataStoreID]
+        try store.setSetting(SettingKeys.pendingStoreRemovals, [keep.dataStoreID, doomed.dataStoreID])
+        try store.setSetting(SettingKeys.storeRemovalsToVerify, [container.dataStoreID])
+        try await removal(store, log).verifyAtLaunch(listing: { Set(live) })
+        #expect(log.removed == [[doomed.dataStoreID]])
+        #expect(try store.pendingStoreRemovals() == live)
+        #expect(try store.storesToVerify() == [doomed.dataStoreID])
+    }
+
     @Test func verifyNeverTouchesAStoreStaveDidNotRecord() async throws {
         let (store, _, keep, doomed) = try fixture()
         let log = Log()

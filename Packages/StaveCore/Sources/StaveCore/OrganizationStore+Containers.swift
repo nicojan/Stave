@@ -131,6 +131,21 @@ extension OrganizationStore {
         try setting(SettingKeys.pendingStoreRemovals)
     }
 
+    /// The pending stores that may be removed now: never one a live profile or container uses, whatever the list says (a damaged or hand-edited
+    /// database). Such an ID stays recorded, with a log line, and nothing of the user's is removed.
+    func removableStores() throws -> [UUID] {
+        let pending = try pendingStoreRemovals()
+        guard !pending.isEmpty else { return [] }
+        let live = try database.writer.read { db in
+            try Set(Profile.fetchAll(db).map(\.dataStoreID)).union(Container.fetchAll(db).map(\.dataStoreID))
+        }
+        let removable = pending.filter { !live.contains($0) }
+        if removable.count < pending.count {
+            NSLog("Stave: \(pending.count - removable.count) website data store(s) recorded for removal belong to a live profile or container; not removed")
+        }
+        return removable
+    }
+
     /// Stores whose removal WebKit reported as done and that wait for the next launch to confirm it (R2-H1), oldest first.
     public func storesToVerify() throws -> [UUID] {
         try setting(SettingKeys.storeRemovalsToVerify)
