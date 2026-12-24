@@ -282,6 +282,23 @@ struct HistoryFocusAndDataTests {
         #expect(bare.lastError == HistoryText.websiteDataNotRemoved)
     }
 
+    /// When the history itself couldn't be cleared, no message says it was, whether or not the website data went.
+    @Test func aFailedClearNeverSaysTheHistoryWasCleared() async throws {
+        let world = try makeWorld()
+        let model = try makeModel(world)
+        let remover = FakeWebsiteDataRemover()
+        model.websiteData = remover
+        try await world.database.writer.write { db in try db.drop(table: "historyVisit") }
+        await model.clearHistory(.all, alsoWebsiteData: true)
+        #expect(remover.calls.count == 1)
+        let historyOnly = try #require(model.lastError)
+        #expect(historyOnly != HistoryText.websiteDataNotRemoved)
+
+        remover.fails = true
+        await model.clearHistory(.all, alsoWebsiteData: true)
+        #expect(model.lastError == HistoryText.historyAndWebsiteDataNotRemoved)
+    }
+
     // MARK: - Launch maintenance
 
     /// A history trim that fails is logged and launch goes on (reviewer Medium on Task 6): history is never worth refusing to start for.

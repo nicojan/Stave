@@ -23,6 +23,8 @@ public enum HistoryText {
     public static let clearWebsiteDataByDefault = true
     /// Shown when the history was cleared but the website data could not be removed.
     public static let websiteDataNotRemoved = "History was cleared, but Stave couldn't remove the cookies and website data."
+    /// Shown when neither could be removed: it must never say the history was cleared.
+    public static let historyAndWebsiteDataNotRemoved = "Stave couldn't clear the history or remove the cookies and website data."
     public static let clearRangeLabel = "Clear:"
     public static let clearConfirm = "Clear History"
     public static let cancel = "Cancel"

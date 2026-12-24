@@ -766,9 +766,11 @@ public final class BrowserWindowModel: CommandBarWindow {
         let store = store
         let profileID = snapshot.profile.id
         let since = range.since(now: now, calendar: calendar)
+        var historyCleared = false
         let cleared = await Task.detached { Result { try store.clearHistory(profileID: profileID, since: since) } }.value
         switch cleared {
         case .success:
+            historyCleared = true
             lastError = nil
             downloads?.forgetEnded(owner: .profile(profileID), since: since)
         case .failure(let error):
@@ -777,10 +779,10 @@ public final class BrowserWindowModel: CommandBarWindow {
         }
         history?.reload()
         guard alsoWebsiteData else { return }
-        await removeWebsiteData(profileID: profileID, since: since ?? .distantPast)
+        await removeWebsiteData(profileID: profileID, since: since ?? .distantPast, historyCleared: historyCleared)
     }
 
-    private func removeWebsiteData(profileID: UUID, since: Date) async {
+    private func removeWebsiteData(profileID: UUID, since: Date, historyCleared: Bool) async {
         let store = store
         do {
             guard let remover = websiteData else { throw StoreError.notFound }
@@ -788,7 +790,7 @@ public final class BrowserWindowModel: CommandBarWindow {
             try await remover.removeWebsiteData(storeIDs: storeIDs, since: since)
         } catch {
             NSLog("Stave: could not remove website data while clearing history: \(error)")
-            lastError = HistoryText.websiteDataNotRemoved
+            lastError = historyCleared ? HistoryText.websiteDataNotRemoved : HistoryText.historyAndWebsiteDataNotRemoved
         }
     }
 
