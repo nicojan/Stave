@@ -270,13 +270,18 @@ struct HistoryTests {
             try world.store.recordVisit(profileID: profileID, url: "https://example.com/old", title: "old", at: now.addingTimeInterval(-400 * 86_400))
             try world.store.recordVisit(profileID: profileID, url: "https://example.com/new", title: "new", at: now)
         }
+        // The statements the trim itself runs, so the plan below is the real one.
+        let ran = TracedSQL()
+        try world.database.writer.write { db in db.trace { event in ran.add(event.expandedDescription) } }
         #expect(try world.store.trimHistory(retention: .year, now: now, calendar: Self.calendar) == 2)
         #expect(try count(world) == 2)
         #expect(try visits(world).map(\.title) == ["new"])
 
+        try world.database.writer.write { db in db.trace(options: []) }
+        let deletes = ran.all.filter { $0.hasPrefix("DELETE FROM \"historyVisit\"") }
+        #expect(deletes.count == 2)
         let plan = try world.database.writer.read { db in
-            let statement = try OrganizationStore.visits(profileID: other.id, before: now).makePreparedRequest(db).statement
-            return try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + statement.sql, arguments: statement.arguments).map { $0["detail"] as String }
+            try deletes.flatMap { try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + $0).map { $0["detail"] as String } }
         }
         #expect(plan.contains { $0.contains("SEARCH") && $0.contains("historyVisit_on_profileID_visitedAt") }, "\(plan)")
         #expect(!plan.contains { $0.contains("SCAN") }, "\(plan)")
@@ -468,4 +473,12 @@ struct HistoryTests {
         #expect(profiles == 1)
         #expect(try count(world) == 1) // the live database keeps its history
     }
+}
+
+/// SQL statements collected from a database trace.
+private final class TracedSQL: @unchecked Sendable {
+    private let lock = NSLock()
+    private var statements: [String] = []
+    var all: [String] { lock.withLock { statements } }
+    func add(_ sql: String) { lock.withLock { statements.append(sql) } }
 }
