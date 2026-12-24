@@ -42,8 +42,12 @@ public final class FaviconLoader {
     /// Addresses `image(for:)` already looked for on disk and didn't find, so a row redrawing doesn't read the disk again; `load(_:)` puts
     /// what it fetches in `images`.
     private var notOnDisk: Set<String> = []
-    /// Addresses that failed this run; tried again after a relaunch.
-    private var failed: Set<String> = []
+    /// When each address last failed; a row that asks again within `retryInterval` gets nothing, so a broken icon isn't fetched on every
+    /// redraw, and one that failed while the Mac was offline still comes back without a relaunch.
+    private var failed: [String: Date] = [:]
+    nonisolated static let retryInterval: TimeInterval = 600
+    /// The clock, a seam for tests.
+    var now: () -> Date = Date.init
     private var inFlight: [String: Task<NSImage?, Never>] = [:]
     /// Decodes and scales a body to PNG data. A test seam; it is called from the main actor and, being nonisolated, runs off it.
     var decode: @Sendable (Data) async -> Data? = { FaviconLoader.scaledPNG($0) }
@@ -100,17 +104,18 @@ public final class FaviconLoader {
     }
 
     /// The image for an address: from memory, else the cache folder, else the network. Nil when the address isn't `http`/`https` or
-    /// anything along the way fails; a failed address is not tried again this run.
+    /// anything along the way fails; a failed address is tried again after `retryInterval`.
     public func load(_ faviconURL: String) async -> NSImage? {
         guard let key = Self.key(for: faviconURL), let url = URL(string: faviconURL) else { return nil }
         if let image = images[key] { return image }
-        if failed.contains(key) { return nil }
+        if let last = failed[key], abs(now().timeIntervalSince(last)) < Self.retryInterval { return nil }
         if let running = inFlight[key] { return await running.value }
         let task = Task { await self.fetchAndKeep(url, key: key) }
         inFlight[key] = task
         let image = await task.value
         inFlight[key] = nil
-        if let image { keep(image, key: key) } else { failed.insert(key) }
+        if let image { keep(image, key: key) }
+        failed[key] = image == nil ? now() : nil
         return image
     }
 

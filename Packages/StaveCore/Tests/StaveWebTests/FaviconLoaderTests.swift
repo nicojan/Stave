@@ -48,6 +48,24 @@ struct FaviconLoaderTests {
         #expect(loader.image(for: url) != nil)
     }
 
+    /// A failed address isn't fetched again at once, and is after `retryInterval` (the Mac was offline, the server was down).
+    @Test func aFailedIconIsTriedAgainLater() async throws {
+        let host = "retry.example.com"
+        let url = "https://\(host)/favicon.png"
+        FaviconStub.set(host, .body(Data("not an image".utf8)))
+        let loader = loader(nil)
+        var date = Date(timeIntervalSinceReferenceDate: 800_000_000)
+        loader.now = { date }
+        #expect(await loader.load(url) == nil)
+        FaviconStub.set(host, .body(FaviconFixtures.png(width: 48, height: 48)))
+        date += FaviconLoader.retryInterval - 1
+        #expect(await loader.load(url) == nil)
+        #expect(FaviconStub.requests(to: host).count == 1)
+        date += 1
+        #expect(await loader.load(url) != nil)
+        #expect(FaviconStub.requests(to: host).count == 2)
+    }
+
     /// A 2 MB body is refused and its transfer is cancelled at the cap, before the stub has sent it all; a declared length over the cap
     /// is refused at the response.
     @Test func faviconBodyCapped() async throws {
