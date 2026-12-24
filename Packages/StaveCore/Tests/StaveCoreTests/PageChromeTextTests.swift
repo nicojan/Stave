@@ -38,7 +38,13 @@ struct PageChromeTextTests {
     @Test func launchAlertsNameTheCause() {
         #expect(StoreErrorText.openFailure(StoreError.newerSchema).message.hasPrefix("This copy of Stave is older"))
         #expect(StoreErrorText.openFailure(StoreError.newerSchema).detail == nil)
-        #expect(StoreErrorText.openFailure(StoreError.backupFailed).message == StoreErrorText.message(for: StoreError.backupFailed))
+        // The alert names the cause of a failed copy, and blames disk space only when the disk was full.
+        let causes: [BackupError] = [.diskFull, .folderUnavailable, .checkFailed, .renameFailed, .copyFailed("disk I/O error")]
+        let details = causes.map { StoreErrorText.openFailure(StoreError.backupFailed($0)).detail ?? "" }
+        #expect(Set(details).count == causes.count)
+        #expect(details.map { $0.contains("disk space") } == [true, false, false, false, false])
+        #expect(details[4].contains("disk I/O error"))
+        #expect(details.allSatisfy { $0.hasSuffix("Your data was not changed.") })
         let other = StoreErrorText.openFailure(CocoaError(.fileNoSuchFile))
         #expect(other.message == "Stave could not open its data.")
         #expect(other.detail?.isEmpty == false)

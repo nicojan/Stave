@@ -23,6 +23,8 @@ public struct BackupCopy: Sendable, Hashable {
 public enum BackupError: Error, Equatable, Sendable {
     /// The `Backups/` folder could not be made.
     case folderUnavailable
+    /// The disk filled up during the copy.
+    case diskFull
     /// The copy itself, or the clean-up of the copy, failed; the text is SQLite's or the file system's.
     case copyFailed(String)
     /// The finished copy did not pass `PRAGMA quick_check`.

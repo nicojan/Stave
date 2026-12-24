@@ -135,7 +135,7 @@ public final class DatabaseBackups {
             try writePartial(from: reader, to: partial, excludedTables: excludedTables)
         } catch {
             removePartial(partial)
-            throw BackupError.copyFailed(String(describing: error))
+            throw writeFailure(error)
         }
         do {
             try verify(partial)
@@ -148,6 +148,12 @@ public final class DatabaseBackups {
             throw BackupError.renameFailed
         }
         return final
+    }
+
+    /// Why writing the copy failed: a full disk is told apart, since only then does freeing space help.
+    nonisolated static func writeFailure(_ error: any Error) -> BackupError {
+        if let error = error as? DatabaseError, error.resultCode == .SQLITE_FULL { return .diskFull }
+        return .copyFailed(String(describing: error))
     }
 
     /// `PRAGMA quick_check` on a read-only connection; anything but a single "ok" fails.

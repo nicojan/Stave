@@ -265,7 +265,7 @@ import Testing
         try Data("x".utf8).write(to: folder.appendingPathComponent(BackupPolicy.folderName))
         let before = try Data(contentsOf: olderFile)
 
-        #expect(throws: StoreError.backupFailed) { try StaveDatabase.open(at: olderFile, backupBeforeMigrating: true) }
+        #expect(throws: StoreError.backupFailed(.folderUnavailable)) { try StaveDatabase.open(at: olderFile, backupBeforeMigrating: true) }
 
         #expect(try Data(contentsOf: olderFile) == before)
         let check = try quickCheck(olderFile)
@@ -275,7 +275,23 @@ import Testing
     }
 
     @Test func backupFailedHasAMessage() {
-        #expect(StoreErrorText.message(for: StoreError.backupFailed) == "Stave couldn't back up your data before updating it, so it didn't open it. Free some disk space and try again.")
+        #expect(StoreErrorText.message(for: StoreError.backupFailed(.diskFull)) == "Stave couldn't back up your data before updating it, so it didn't open it.")
+    }
+
+    /// A full disk is told apart from every other failure. SQLite reports a database at its page limit with the same code as a full disk.
+    @Test func aFullDiskIsNamed() throws {
+        let queue = try DatabaseQueue()
+        do {
+            try queue.write { db in
+                try db.execute(sql: "PRAGMA max_page_count = 2; CREATE TABLE t (x)")
+                try db.execute(sql: "INSERT INTO t VALUES (zeroblob(100000))")
+            }
+            Issue.record("expected the database to be full")
+        } catch {
+            #expect(DatabaseBackups.writeFailure(error) == .diskFull)
+        }
+        let other = DatabaseBackups.writeFailure(DatabaseError(resultCode: .SQLITE_IOERR))
+        guard case .copyFailed = other else { Issue.record("\(other)"); return }
     }
 
     @Test func startMakesALaunchCopyAndStopEnds() async throws {
@@ -440,7 +456,7 @@ import Testing
             _ = try await StaveDatabase.openInBackground(at: older, backupBeforeMigrating: true)
             Issue.record("expected the failed copy to refuse the open")
         } catch {
-            #expect(error as? StoreError == StoreError.backupFailed)
+            #expect(error as? StoreError == StoreError.backupFailed(.folderUnavailable))
         }
         #expect(try Data(contentsOf: older) == before)
     }

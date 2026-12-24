@@ -7,7 +7,8 @@ public enum StoreError: Error, Equatable {
     case lastProfile
     case containerInUse
     case notPinned
-    case backupFailed
+    /// The copy made before the data is updated to a newer format failed, so nothing was updated or opened.
+    case backupFailed(BackupError)
     /// A profile or container name that is empty once trimmed.
     case blankName
     /// A container colour outside the shared palette (and not the colour the container already has).

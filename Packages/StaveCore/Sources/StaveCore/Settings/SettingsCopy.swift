@@ -127,6 +127,7 @@ public enum SettingsCopy {
     private static func reason(_ failure: BackupError?) -> String {
         switch failure {
         case .folderUnavailable?: "the Backups folder can't be made"
+        case .diskFull?: "there isn't enough disk space"
         case .copyFailed(let detail)?: "the copy failed (\(detail))"
         case .checkFailed?: "the copy didn't pass its check"
         case .renameFailed?: "the finished copy couldn't be saved"
