@@ -261,6 +261,27 @@ struct HistoryTests {
         ])
     }
 
+    /// The trim covers every profile, and finds old visits through the index: launch waits for it, so it must never scan the whole table.
+    @Test func trimCoversEveryProfileThroughTheIndex() throws {
+        let world = try makeWorld()
+        let other = try world.store.createProfile(name: "Work")
+        let now = world.clock.date
+        for profileID in [world.profile.id, other.id] {
+            try world.store.recordVisit(profileID: profileID, url: "https://example.com/old", title: "old", at: now.addingTimeInterval(-400 * 86_400))
+            try world.store.recordVisit(profileID: profileID, url: "https://example.com/new", title: "new", at: now)
+        }
+        #expect(try world.store.trimHistory(retention: .year, now: now, calendar: Self.calendar) == 2)
+        #expect(try count(world) == 2)
+        #expect(try visits(world).map(\.title) == ["new"])
+
+        let plan = try world.database.writer.read { db in
+            let statement = try OrganizationStore.visits(profileID: other.id, before: now).makePreparedRequest(db).statement
+            return try Row.fetchAll(db, sql: "EXPLAIN QUERY PLAN " + statement.sql, arguments: statement.arguments).map { $0["detail"] as String }
+        }
+        #expect(plan.contains { $0.contains("SEARCH") && $0.contains("historyVisit_on_profileID_visitedAt") }, "\(plan)")
+        #expect(!plan.contains { $0.contains("SCAN") }, "\(plan)")
+    }
+
     /// Launch maintenance trims by the stored setting; the default keeps a year.
     @Test func launchMaintenanceTrimsByTheSetting() throws {
         let world = try makeWorld()

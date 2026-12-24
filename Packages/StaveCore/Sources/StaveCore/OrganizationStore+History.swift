@@ -144,8 +144,16 @@ extension OrganizationStore {
     func trimHistory(retention: HistoryRetention, now: Date, calendar: Calendar) throws -> Int {
         guard let cutoff = retention.cutoff(now: now, calendar: calendar) else { return 0 }
         return try database.writer.write { db in
-            try HistoryVisit.filter(Column("visitedAt") < cutoff).deleteAll(db)
+            // One profile at a time: `visitedAt` is indexed behind `profileID` only, so a delete by date alone scans the whole table, which
+            // held up launch by about a second with four million visits. Every visit has a profile (a foreign key).
+            try Profile.fetchAll(db).reduce(0) { removed, profile in
+                try removed + Self.visits(profileID: profile.id, before: cutoff).deleteAll(db)
+            }
         }
+    }
+
+    static func visits(profileID: UUID, before cutoff: Date) -> QueryInterfaceRequest<HistoryVisit> {
+        HistoryVisit.filter(Column("profileID") == profileID).filter(Column("visitedAt") < cutoff)
     }
 
     /// Trims by the stored "Remove history items" setting; run at launch maintenance and once a day.
