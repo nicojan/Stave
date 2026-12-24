@@ -40,7 +40,7 @@ public extension StoreErrorText {
         let advice = switch cause {
         case .diskFull: "There isn't enough disk space. Free some and open Stave again."
         case .folderUnavailable: "The Backups folder can't be made in Stave's data folder. Check that you can write to that folder and that no file there is named “Backups”."
-        case .checkFailed: "The copy didn't pass its check, so the data may be damaged. The Backups folder may have an earlier copy to restore."
+        case .checkFailed: "The copy didn't pass its check, so the data may be damaged. The Backups folder in Stave's data folder may have an earlier copy; “Backups” in Stave's README says how to restore one."
         case .renameFailed: "The finished copy couldn't be saved in the Backups folder."
         case .copyFailed(let detail): "The copy failed: \(detail)"
         }

@@ -77,7 +77,7 @@ public final class StaveDatabase: Sendable {
             )
         } catch {
             NSLog("Stave: could not back up the data before updating it: \(error)")
-            throw StoreError.backupFailed(error as? BackupError ?? .copyFailed(String(describing: error)))
+            throw StoreError.backupFailed(DatabaseBackups.failure(error))
         }
     }
 

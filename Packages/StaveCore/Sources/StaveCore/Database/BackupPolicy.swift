@@ -27,7 +27,7 @@ public enum BackupError: Error, Equatable, Sendable {
     case diskFull
     /// The copy itself, or the clean-up of the copy, failed; the text is SQLite's or the file system's.
     case copyFailed(String)
-    /// The finished copy did not pass `PRAGMA quick_check`.
+    /// The data is damaged: SQLite said so during the copy, or the finished copy did not pass `PRAGMA quick_check`.
     case checkFailed
     /// The checked copy could not be moved to its final name.
     case renameFailed

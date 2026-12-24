@@ -109,7 +109,7 @@ import Testing
         let (database, file) = try makeTempDatabase()
         let folder = backupsFolder(beside: file)
         let now = fixedNow
-        let backups = DatabaseBackups(database: database, folder: folder, now: { now }, verify: { _ in throw InjectedCheckFailure() })
+        let backups = DatabaseBackups(database: database, folder: folder, now: { now }, verify: { _ in throw BackupError.checkFailed })
 
         let result = await backups.backUpNow()
 
@@ -288,10 +288,43 @@ import Testing
             }
             Issue.record("expected the database to be full")
         } catch {
-            #expect(DatabaseBackups.writeFailure(error) == .diskFull)
+            #expect(DatabaseBackups.failure(error) == .diskFull)
         }
-        let other = DatabaseBackups.writeFailure(DatabaseError(resultCode: .SQLITE_IOERR))
-        guard case .copyFailed = other else { Issue.record("\(other)"); return }
+    }
+
+    /// Through the copy itself: each cause keeps its name, and a read error is never called damage.
+    @Test func aFailedCopyKeepsItsCause() throws {
+        let (database, file) = try makeTempDatabase()
+        func cause(_ code: ResultCode) -> BackupError? {
+            do {
+                _ = try DatabaseBackups.copy(from: database.writer, to: backupsFolder(beside: file), kind: .regular, excludedTables: [], now: fixedNow) { _ in
+                    throw DatabaseError(resultCode: code)
+                }
+                return nil
+            } catch { return error as? BackupError }
+        }
+        #expect(cause(.SQLITE_FULL) == .diskFull)
+        #expect(cause(.SQLITE_CORRUPT) == .checkFailed)
+        #expect(cause(.SQLITE_NOTADB) == .checkFailed)
+        guard case .copyFailed? = cause(.SQLITE_IOERR) else { Issue.record("a read error lost its cause"); return }
+    }
+
+    /// Really damaged data, met while it is being copied, is called damage.
+    @Test func aDamagedDatabaseIsCalledDamaged() throws {
+        let (database, file) = try makeTempDatabase()
+        try database.close()
+        let folder = file.deletingLastPathComponent()
+        let damaged = folder.appendingPathComponent("damaged.sqlite")
+        try Data("not a database, whatever its name says".utf8).write(to: damaged)
+        var readOnly = Configuration()
+        readOnly.readonly = true
+        do {
+            let queue = try DatabaseQueue(path: damaged.path, configuration: readOnly)
+            _ = try DatabaseBackups.copy(from: queue, to: folder.appendingPathComponent("B"), kind: .regular, excludedTables: [], now: fixedNow)
+            Issue.record("expected the damaged file to fail")
+        } catch {
+            #expect(DatabaseBackups.failure(error) == .checkFailed)
+        }
     }
 
     @Test func startMakesALaunchCopyAndStopEnds() async throws {

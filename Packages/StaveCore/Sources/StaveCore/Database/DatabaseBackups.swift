@@ -126,7 +126,7 @@ public final class DatabaseBackups {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         } catch {
-            throw BackupError.folderUnavailable
+            throw (error as? CocoaError)?.code == .fileWriteOutOfSpace ? BackupError.diskFull : .folderUnavailable
         }
         let final = folder.appendingPathComponent(BackupPolicy.fileName(at: now, kind: kind))
         let partial = URL(fileURLWithPath: final.path + ".partial")
@@ -135,13 +135,13 @@ public final class DatabaseBackups {
             try writePartial(from: reader, to: partial, excludedTables: excludedTables)
         } catch {
             removePartial(partial)
-            throw writeFailure(error)
+            throw failure(error)
         }
         do {
             try verify(partial)
         } catch {
             removePartial(partial)
-            throw BackupError.checkFailed
+            throw failure(error)
         }
         guard rename(partial.path, final.path) == 0 else {
             removePartial(partial)
@@ -150,10 +150,15 @@ public final class DatabaseBackups {
         return final
     }
 
-    /// Why writing the copy failed: a full disk is told apart, since only then does freeing space help.
-    nonisolated static func writeFailure(_ error: any Error) -> BackupError {
-        if let error = error as? DatabaseError, error.resultCode == .SQLITE_FULL { return .diskFull }
-        return .copyFailed(String(describing: error))
+    /// Why writing or checking the copy failed. A full disk and damaged data are told apart from the rest, wherever SQLite found them: only
+    /// then does freeing space, or restoring an earlier copy, help.
+    nonisolated static func failure(_ error: any Error) -> BackupError {
+        if let error = error as? BackupError { return error }
+        switch (error as? DatabaseError)?.resultCode {
+        case .SQLITE_FULL?: return .diskFull
+        case .SQLITE_CORRUPT?, .SQLITE_NOTADB?: return .checkFailed
+        default: return .copyFailed(String(describing: error))
+        }
     }
 
     /// `PRAGMA quick_check` on a read-only connection; anything but a single "ok" fails.
