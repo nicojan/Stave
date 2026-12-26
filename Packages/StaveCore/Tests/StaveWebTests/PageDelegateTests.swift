@@ -1101,6 +1101,22 @@ struct PageDelegateTests {
         return (row.id, destination)
     }
 
+    /// Idle archiving leaves the tab of a running download alone, and only that tab.
+    @Test func aRunningDownloadHoldsOnlyItsOwnTab() async throws {
+        let dir = try tempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        events.downloadsDirectory = dir
+        let host = makeHost()
+        let page = host.page(for: request(), writer: writer)
+        let other = host.page(for: request(), writer: writer)
+        let (row, _) = try await handDrivenDownload(host, page, name: "stuck.bin")
+        #expect(host.tabsHeldOpen(among: [page.tabID, other.tabID]) == [page.tabID])
+        events.downloads.cancel(row)
+        #expect(host.tabsHeldOpen(among: [page.tabID, other.tabID]).isEmpty)
+        host.close(page.tabID)
+        host.close(other.tabID)
+    }
+
     /// WebKit leaves the bytes it wrote at the destination when a download is cancelled (checked against a slow local server): cancelling a
     /// row removes that exact file once WebKit's first bytes made it ours, and nothing else in the folder.
     @Test func cancellingARowRemovesItsPartialFile() async throws {

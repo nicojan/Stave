@@ -256,13 +256,16 @@ public final class LivePage {
     /// History (decision 9): an http or https commit in a normal window is a visit. A private page (no profile) never records one, and
     /// neither does a page Stave loaded by itself (a restored tab, a stored tab shown again) until the user acts on it. The title follows
     /// in `updateVisitTitle`, once the page reports it.
-    private func recordVisit(_ url: String) {
+    private func recordVisit(_ url: String, title: String = "") {
         visitURL = nil
         visitTitle = ""
         guard let profileID = siteSettingsProfileID, !awaitsUserAction, HistoryRules.isRecordable(url), let writer else { return }
         visitURL = url
-        writer.recordVisit(profileID: profileID, url: url, title: "", at: now())
+        visitTitle = title
+        writer.recordVisit(profileID: profileID, url: url, title: title, at: now())
     }
+
+    private static func withoutFragment(_ url: String) -> Substring { url.prefix { $0 != "#" } }
 
     private func updateVisitTitle(_ title: String) {
         guard let profileID = siteSettingsProfileID, let url = visitURL, !title.isEmpty, title != visitTitle, let writer else { return }
@@ -403,12 +406,16 @@ public final class LivePage {
     }
 
     /// A same-document URL change (pushState, a fragment) ends the recorded visit's title window: a single-page site's later titles
-    /// belong to its later addresses, never to the committed one's row. Those addresses are no visits (decision 9 records commits).
+    /// belong to its later addresses, never to the committed one's row. A step that added an entry to the page's own back list (`pushState`) is a
+    /// visit too, as in Safari and Chrome; a replaced address (`replaceState`, as a map does while it is dragged) or a fragment is not.
     private func recordSameDocument(_ url: String) {
-        guard lastCommittedURL != nil, url != lastCommittedURL else { return }
+        guard let previous = lastCommittedURL, url != previous else { return }
         visitURL = nil
         visitTitle = ""
         lastCommittedURL = url
+        if webView.backForwardList.backItem?.url.absoluteString == previous, Self.withoutFragment(url) != Self.withoutFragment(previous) {
+            recordVisit(url, title: webView.title ?? "")
+        }
         record(.sameDocument(url: url))
         record(.stateChanged)
     }

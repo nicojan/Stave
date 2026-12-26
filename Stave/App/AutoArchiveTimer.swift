@@ -85,8 +85,6 @@ final class AutoArchiveTimer {
             // First pass, with nothing marked busy: the tabs that are idle and not shown. Only these are worth a media check.
             let provisional = Set(try store.idleTabIDs(profileID: profileID, now: now, limit: limit, shown: environment.livePages.shownTabs, busy: []))
             guard !provisional.isEmpty else { return [] }
-            // A download runs per profile, not per tab: while one runs, none of the profile's tabs is archived.
-            guard !environment.downloads.hasRunning(owner: .profile(profileID)) else { return [] }
             let busy = await environment.pageHost.busyTabs(among: provisional)
             return try archiveNow(profileID: profileID, now: now, busy: busy, among: provisional)
         } catch {
@@ -95,17 +93,16 @@ final class AutoArchiveTimer {
         }
     }
 
-    /// Everything from the last busy check to the archive write happens in one turn, with `shown`, the dialogs, the pop-ups, the waiting
-    /// download questions and the download list read again: a tab shown or made busy during the media checks is kept.
+    /// Everything from the last busy check to the archive write happens in one turn, with `shown`, the dialogs, the pop-ups, the running
+    /// downloads and the waiting download questions read again: a tab shown or made busy during the media checks is kept.
     private func archiveNow(profileID: UUID, now: Date, busy: Set<UUID>, among provisional: Set<UUID>) throws -> [UUID] {
         let store = environment.store
         let host = environment.pageHost
         // The limit is read again in this same turn as the archive: switching to Never during the media checks stops this check.
         let limit = try store.setting(SettingKeys.autoArchiveAfter)
         guard limit != .never else { return [] }
-        guard !environment.downloads.hasRunning(owner: .profile(profileID)) else { return [] }
         let waiting = provisional.filter { environment.pageQuestions.hasSeveralDownloadsQuestion(tabID: $0) }
-        let allBusy = busy.union(host.holdingDialogsOrPopups(among: provisional)).union(waiting)
+        let allBusy = busy.union(host.tabsHeldOpen(among: provisional)).union(waiting)
         let shown = environment.livePages.shownTabs
         let toArchive = try store.idleTabIDs(profileID: profileID, now: now, limit: limit, shown: shown, busy: allBusy, among: provisional)
         // As `close` does: a title still waiting in a page is written first, because the archive keeps the title as last written.

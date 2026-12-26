@@ -317,19 +317,22 @@ public final class PageHost {
     }
 
     /// The tabs among `ids` that idle archiving must leave alone because of their live page: playing media or capturing the camera or
-    /// microphone, a JavaScript dialog waiting, or pop-ups open. Each media check is time-limited, and one that never answers counts as
+    /// microphone, a JavaScript dialog waiting, pop-ups open, or a download of theirs running. Each media check is time-limited, and one that never answers counts as
     /// busy. A tab with no live page is not busy for these reasons.
     public func busyTabs(among ids: Set<UUID>) async -> Set<UUID> {
         let pagesToAsk = ids.compactMap { pages[$0] }
         let checks = pagesToAsk.map { page in Task { @MainActor in await self.isBusy(page) } }
         var busy = Set<UUID>()
         for (page, check) in zip(pagesToAsk, checks) where await check.value { busy.insert(page.tabID) }
-        return busy.union(holdingDialogsOrPopups(among: ids))
+        return busy.union(tabsHeldOpen(among: ids))
     }
 
     /// The synchronous part of `busyTabs`: read again right before archiving, since a dialog or pop-up can arrive during the media checks.
-    public func holdingDialogsOrPopups(among ids: Set<UUID>) -> Set<UUID> {
-        ids.filter { (delegates[$0]?.pendingDialogs ?? 0) > 0 || hasOpenPopups($0) }
+    /// A tab whose page started a download still running is held too, and only that tab: a download outlives its tab, so a stuck one must not
+    /// keep the profile's other tabs from being archived.
+    public func tabsHeldOpen(among ids: Set<UUID>) -> Set<UUID> {
+        let downloading = activeDownloads.tabIDs
+        return ids.filter { (delegates[$0]?.pendingDialogs ?? 0) > 0 || hasOpenPopups($0) || downloading.contains($0) }
     }
 
     /// Whether an unshown page can't be hibernated now. A page with a JavaScript dialog waiting is busy without being asked: its script is

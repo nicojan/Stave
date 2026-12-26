@@ -404,6 +404,34 @@ struct PageHostTests {
         host.close(page.tabID)
     }
 
+    /// A single-page site's `pushState` steps are visits, each with its own title, as in Safari and Chrome. A replaced address and a fragment
+    /// are not, and a private page records nothing.
+    @Test func pushedAddressesAreVisits() async throws {
+        let host = makeHost()
+        let profile = UUID()
+        let page = profilePage(host, profile: profile)
+        #expect(try await commit(page, "https://example.com/"))
+        func step(_ script: String, to url: String) async throws {
+            page.webView.evaluateJavaScript(script, completionHandler: nil)
+            #expect(try await waitUntil { page.status.committedURL == url })
+        }
+        try await step("history.pushState({}, '', '/a'); document.title = 'A'", to: "https://example.com/a")
+        #expect(try await waitUntil { page.status.title == "A" })
+        try await step("history.replaceState({}, '', '/a?zoom=2')", to: "https://example.com/a?zoom=2")
+        try await step("location.hash = 'part'", to: "https://example.com/a?zoom=2#part")
+        try await step("history.pushState({}, '', '/b')", to: "https://example.com/b")
+        #expect(writer.visits == ["https://example.com/", "https://example.com/a", "https://example.com/b"].map { .visit(profileID: profile, url: $0) })
+        host.close(page.tabID)
+
+        writer.calls = []
+        let quiet = host.page(for: request(url: ""), writer: writer)
+        #expect(try await commit(quiet, "https://example.com/"))
+        quiet.webView.evaluateJavaScript("history.pushState({}, '', '/a')", completionHandler: nil)
+        #expect(try await waitUntil { quiet.status.committedURL == "https://example.com/a" })
+        #expect(writer.visits.isEmpty)
+        host.close(quiet.tabID)
+    }
+
     /// Only http and https commits are visits: a local `about:blank` document is not.
     @Test func blankDocumentIsNoVisit() async throws {
         let host = makeHost()
@@ -883,7 +911,7 @@ struct PageHostTests {
         let ids: Set<UUID> = [playing.tabID, opener.tabID, quiet.tabID, noPage]
         let busy = await host.busyTabs(among: ids)
         #expect(busy == [playing.tabID, opener.tabID])
-        #expect(host.holdingDialogsOrPopups(among: ids) == [opener.tabID])
+        #expect(host.tabsHeldOpen(among: ids) == [opener.tabID])
         #expect(await host.busyTabs(among: [quiet.tabID, noPage]).isEmpty)
         host.close(playing.tabID)
         host.close(opener.tabID)

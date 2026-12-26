@@ -137,6 +137,9 @@ final class ActiveDownloads {
         }
     }
 
+    /// The tabs whose pages started a download that is still running.
+    var tabIDs: Set<UUID> { Set(entries.values.map(\.delegate.tabID)) }
+
     func download(forRow rowID: UUID) -> WKDownload? {
         byRow[rowID]
     }
