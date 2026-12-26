@@ -207,7 +207,7 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
     var currentTopURL: (() -> URL?)?
 
     /// The address of the page's top document, which is what a camera or microphone question is checked against.
-    var topURL: URL? { currentTopURL?() ?? (currentTopURL == nil ? page?.webView.url : nil) }
+    var topURL: URL? { currentTopURL?() ?? (currentTopURL == nil ? page.flatMap { $0.lastCommittedURL.flatMap(URL.init(string:)) ?? $0.webView.url } : nil) }
 
     // MARK: Pure helpers
 
@@ -377,10 +377,11 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
         return target.string == shown.string
     }
 
-    /// A main-frame navigation that was allowed (and set its destination's agent) but won't commit: back to the committed page's agent, so
-    /// its later requests never carry the other site's.
-    private func restoreCommittedAgent(page: LivePage) {
+    /// A main-frame navigation that was allowed (and set its destination's agent and content blocking) but won't commit: back to the
+    /// committed page's, so its later requests never carry the other site's agent or go unblocked for it.
+    private func restoreCommittedSite(page: LivePage) {
         host?.updateUserAgent(for: page, navigatingTo: page.lastCommittedURL ?? "")
+        if let committed = page.lastCommittedURL { host?.updateBlocking(for: page, navigatingTo: committed) }
     }
 
     /// Content blocking follows the site being opened, before its load starts (ruling R6).
@@ -402,7 +403,7 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
         guard navigationResponse.isForMainFrame else { return navigationResponse.canShowMIMEType ? .allow : .cancel }
         if !navigationResponse.canShowMIMEType || Self.isAttachment(navigationResponse.response) {
             // The page stays as it was, so the agent allowed for the download's site goes back to the shown page's.
-            if let page { restoreCommittedAgent(page: page) }
+            if let page { restoreCommittedSite(page: page) }
             return .download
         }
         return .allow
@@ -494,7 +495,7 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
             provisionalNavigation = nil
             if let site { events?.cancelWaitingAuthQuestions(tabID: tabID, site: site) }
             // A load that fails or is stopped leaves the committed page shown: its site's agent goes back on.
-            if let page { restoreCommittedAgent(page: page) }
+            if let page { restoreCommittedSite(page: page) }
         }
         loadFailed(error)
     }
@@ -568,12 +569,16 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
     /// cancels a download given no destination.
     public func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename: String) async -> URL? {
         // No owner to file it under: refused.
-        guard host != nil, self.events?.downloadOwner(tabID: tabID) != nil else { return nil }
+        guard host != nil, let firstOwner = self.events?.downloadOwner(tabID: tabID) else { return nil }
         guard await mayDownload(), let directory = self.events?.downloadsDirectory, let folderCheck = host?.downloadsFolder else { return nil }
         // macOS's question about the folder comes now, off the main thread, not inside WebKit on it (`DownloadsFolderCheck`).
         let access = await folderCheck.access(directory)
         // The questions may have been up for a while: everything is looked up again.
-        guard let host, let events, let owner = events.downloadOwner(tabID: tabID) else { return nil }
+        guard let host, let events else { return nil }
+        // The tab or pop-up may have closed while macOS asked about the folder: a profile's download goes on. A private window's doesn't.
+        var laterOwner = events.downloadOwner(tabID: tabID)
+        if laterOwner == nil, case .profile = firstOwner { laterOwner = firstOwner }
+        guard let owner = laterOwner else { return nil }
         // WebKit may have failed this download while its question was held: no row, no name.
         guard !host.downloadHasFailedBeforeBegin(download) else { return nil }
         guard access == .readable else {

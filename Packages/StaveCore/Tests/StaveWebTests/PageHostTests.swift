@@ -420,7 +420,26 @@ struct PageHostTests {
         try await step("history.replaceState({}, '', '/a?zoom=2')", to: "https://example.com/a?zoom=2")
         try await step("location.hash = 'part'", to: "https://example.com/a?zoom=2#part")
         try await step("history.pushState({}, '', '/b')", to: "https://example.com/b")
-        #expect(writer.visits == ["https://example.com/", "https://example.com/a", "https://example.com/b"].map { .visit(profileID: profile, url: $0) })
+        let expected = ["https://example.com/", "https://example.com/a", "https://example.com/b"]
+        #expect(writer.visits == expected.map { .visit(profileID: profile, url: $0) })
+        #expect(try await waitUntil { writer.calls.contains(.visitTitle(profileID: profile, url: "https://example.com/b", title: "A")) })
+        // The title that came after the address was replaced still names the visit; a step whose title never changes gets the page's.
+        try await step("history.pushState({}, '', '/c'); history.replaceState({}, '', '/c?x')", to: "https://example.com/c?x")
+        #expect(try await waitUntil { writer.visits.count >= 4 })
+        // Back and forward are no visits.
+        let count = writer.visits.count
+        try await step("history.back()", to: "https://example.com/b")
+        try await step("history.forward()", to: "https://example.com/c?x")
+        #expect(writer.visits.count == count)
+        #expect(try await waitUntil { writer.calls.contains(.visitTitle(profileID: profile, url: "https://example.com/a", title: "A")) })
+
+        // A script that pushes without end records only so many until the user acts.
+        writer.calls = []
+        for index in 0..<(LivePage.pushedVisitLimit + 5) { try await step("history.pushState({}, '', '/loop/\(index)')", to: "https://example.com/loop/\(index)") }
+        #expect(writer.visits.count < LivePage.pushedVisitLimit)
+        page.userActed()
+        try await step("history.pushState({}, '', '/after')", to: "https://example.com/after")
+        #expect(writer.visits.last == .visit(profileID: profile, url: "https://example.com/after"))
         host.close(page.tabID)
 
         writer.calls = []
@@ -845,6 +864,40 @@ struct PageHostTests {
         host.setContentBlocking(false, for: page.tabID)
         #expect(settings.decision(profileID: page.siteSettingsProfileID!, host: "example.com", key: .contentBlocking) == .deny)
         #expect(settings.decision(profileID: page.siteSettingsProfileID!, host: "127.0.0.1", key: .contentBlocking) == nil)
+        host.close(page.tabID)
+    }
+
+    /// A page another page opened can be written into by its opener before anything loads: it names no site until its own page commits.
+    @Test func aPageOpenedByAPageNamesNoSiteBeforeItCommits() async throws {
+        let server = try await LoopbackServer()
+        defer { server.stop() }
+        let host = makeHost()
+        let view = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        let page = host.adopt(view, as: PageRequest(tabID: UUID(), store: .persistent(UUID()), siteSettingsProfileID: UUID(), url: "https://bank.example/", title: "", faviconURL: nil, interactionState: nil), writer: writer)
+        #expect(page.status.shownURL.isEmpty)
+        view.load(URLRequest(url: try #require(URL(string: server.url("/hang")))))
+        #expect(try await waitUntil { page.status.url.hasSuffix("/hang") })
+        #expect(page.status.shownURL.isEmpty && page.panelSiteKey == nil)
+        #expect(try await commit(page, "https://example.com/a"))
+        #expect(page.status.shownURL == "https://example.com/a")
+        host.close(page.tabID)
+    }
+
+    /// The menu's answer is about the site on screen while another loads, and a load that never replaces it gives it its own lists back.
+    @Test func contentBlockingStaysWithThePageOnScreen() async throws {
+        let server = try await LoopbackServer()
+        let host = makeHost()
+        let profile = UUID()
+        settings.setDecision(profileID: profile, host: "127.0.0.1", key: .contentBlocking, .deny)
+        let page = profilePage(host, profile: profile)
+        #expect(try await commit(page, "https://example.com/a"))
+        #expect(page.isContentBlockingOn && host.isContentBlockingOn(for: page))
+        page.webView.evaluateJavaScript("location.href = '\(server.url("/hang"))'", completionHandler: nil)
+        #expect(try await waitUntil { !page.isContentBlockingOn })
+        #expect(host.isContentBlockingOn(for: page), "example.com is still on screen")
+        #expect(try await waitUntil { page.status.url.hasSuffix("/hang") })
+        server.stop() // the pending load fails
+        #expect(try await waitUntil { page.isContentBlockingOn && page.blockingHost == "example.com" })
         host.close(page.tabID)
     }
 

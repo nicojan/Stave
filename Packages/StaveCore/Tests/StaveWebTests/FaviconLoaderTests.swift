@@ -156,6 +156,9 @@ struct FaviconLoaderTests {
         await loader.refreshIfOld(url)
         #expect(FaviconStub.requests(to: host).count == 2)
         #expect(loader.updates.count == 0, "the same picture changes nothing")
+        await loader.refreshIfOld(url)
+        #expect(FaviconStub.requests(to: host).count == 2, "but it counts as new again")
+        date += FaviconLoader.refreshAge
 
         let before = try #require(loader.image(for: url))
         FaviconStub.set(host, .body(Data("not an image".utf8)))
@@ -163,6 +166,7 @@ struct FaviconLoaderTests {
         await loader.refreshIfOld(url)
         #expect(FaviconStub.requests(to: host).count == 3)
         #expect(loader.image(for: url) === before)
+        #expect(try cacheFiles(in: folder).count == 1, "the old icon is still on disk")
 
         date += FaviconLoader.retryInterval
         FaviconStub.set(host, .body(FaviconFixtures.png(width: 96, height: 24)))

@@ -128,6 +128,7 @@ public final class PageHost {
         if pages[request.tabID] != nil { close(request.tabID) }
         // The configuration (and its rule lists) came from the opener and is left as WebKit made it.
         let page = LivePage(request: request, webView: webView, writer: writer, isContentBlockingOn: blockingWanted(for: request), now: now)
+        page.status.isOpenedByPage = true
         insert(page)
         installDelegate(on: page)
         return page
@@ -404,6 +405,7 @@ public final class PageHost {
             setRemembered(on ? nil : .deny, in: page.siteScope, host: host, key: .contentBlocking)
         }
         page.isContentBlockingOn = on
+        page.blockingHost = SiteHost.normalized(page.status.shownURL) ?? page.blockingHost
         attachRuleLists(to: page)
         // The user asked for this reload (a menu or command-bar action), so it counts as acting on the page.
         page.webView.reload()
@@ -437,6 +439,12 @@ public final class PageHost {
         guard !sharesContentController(page) else { return }
         page.isContentBlockingOn = wanted
         attachRuleLists(to: page)
+    }
+
+    /// Whether content blocking is on for the site on screen. While another site is loading, the page's lists already follow that one.
+    public func isContentBlockingOn(for page: LivePage) -> Bool {
+        guard let shown = SiteHost.normalized(page.status.shownURL), let lists = page.blockingHost, lists != shown else { return page.isContentBlockingOn }
+        return rememberedDecision(in: page.siteScope, host: shown, key: .contentBlocking) != .deny
     }
 
     func sharesContentController(_ page: LivePage) -> Bool {

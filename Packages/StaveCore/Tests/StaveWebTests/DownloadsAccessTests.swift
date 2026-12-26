@@ -63,6 +63,26 @@ extension WebKitTests.PageDelegateTests {
         host.close(page.tabID)
     }
 
+    /// The tab or pop-up that started a download may close while macOS asks about the folder: the download goes on in its profile's list.
+    @Test func aDownloadBeingNamedOutlivesItsPage() async throws {
+        let dir = try tempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        events.downloadsDirectory = dir
+        let host = makeHost()
+        let probe = BlockingProbe()
+        defer { probe.release() }
+        host.downloadsFolder.probe = { probe.probe($0) }
+        let page = host.page(for: request(), writer: writer)
+        let download = await newDownload(page)
+        let asking = Task { try await askForDestination(page, download: download, named: "late.txt") }
+        #expect(try await waitUntil(seconds: 15) { probe.ranOnMainThread.count == 1 })
+        events.hasOwner = false // nobody shows the page any more
+        probe.release()
+        #expect(try await asking.value != nil)
+        #expect(events.downloads.items(for: .profile(page.tabID)).map(\.filename) == ["late.txt"])
+        host.close(page.tabID)
+    }
+
     @Test func refusedDownloadsFolderFailsTheDownloadVisibly() async throws {
         let dir = try tempDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }

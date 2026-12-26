@@ -149,7 +149,7 @@ extension BrowserWindowController: PageLifecycle {
     /// The shown page's site and whether blocking is on for it; nil with no page or a page with no web site.
     var pageSite: PageSite? {
         guard let page = shownPage, let host = SiteHost.normalized(page.status.shownURL) else { return nil }
-        return PageSite(host: host, blockingOn: page.isContentBlockingOn)
+        return PageSite(host: host, blockingOn: pageHost.isContentBlockingOn(for: page))
     }
 
     /// View ▸ Content Blocking on This Site and the command bar's action: remembered for the site (in the profile) and the page reloads.
@@ -160,7 +160,7 @@ extension BrowserWindowController: PageLifecycle {
 
     func toggleContentBlocking() {
         guard let page = shownPage else { return }
-        setContentBlocking(!page.isContentBlockingOn)
+        setContentBlocking(!pageHost.isContentBlockingOn(for: page))
     }
 
     /// Reloads what the page has. A page that never committed (its first load failed) loads its address again, judged as stored, so a refused

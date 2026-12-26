@@ -224,7 +224,7 @@ final class PrivateWindowController: NSObject, NSWindowDelegate {
     /// Switches blocking for this page only: a private page has no profile, so nothing is remembered for the site.
     func toggleContentBlocking() {
         guard let page = shownPage else { return }
-        pageHost.setContentBlocking(!page.isContentBlockingOn, for: page.tabID)
+        pageHost.setContentBlocking(!pageHost.isContentBlockingOn(for: page), for: page.tabID)
     }
 
     // MARK: - Events (routed here by `PageEventsRouter`)

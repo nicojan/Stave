@@ -164,8 +164,8 @@ public final class FaviconLoader: SiteIconRemoving {
         guard let saved = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.creationDate] as? Date,
               abs(now().timeIntervalSince(saved)) >= Self.refreshAge else { return }
         if let last = failed[key], abs(now().timeIntervalSince(last.at)) < Self.retryInterval { return }
-        let old = await Self.readCached(file)
         let clears = clearCount
+        let old = await Self.readCached(file)
         guard inFlight[key] == nil else { return }
         let networkCount = network.count
         let task = Task { () -> NSImage? in
@@ -177,9 +177,9 @@ public final class FaviconLoader: SiteIconRemoving {
             }
             failed[key] = nil
             guard clears == clearCount else { return image }
-            // Written also when the picture is the same: the file's new date starts the next period.
-            try? FileManager.default.removeItem(at: file)
+            // Written over the old one, which stays if this fails. Also when the picture is the same: the new date starts the next period.
             await Self.store(png, at: file, in: cacheFolder, keeping: maxFiles)
+            try? FileManager.default.setAttributes([.creationDate: now()], ofItemAtPath: file.path)
             if clears != clearCount { try? FileManager.default.removeItem(at: file) }
             guard png != old else { return image }
             keep(image, key: key)

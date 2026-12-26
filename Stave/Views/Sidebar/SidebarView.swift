@@ -122,10 +122,11 @@ struct SidebarView: View {
     }
 
     /// The selected tab as the address field shows it: with the address of the document on screen, never the one a pending load would bring,
-    /// else (nothing committed yet) the live page's address when there is one.
+    /// else (nothing committed yet) the live page's address. An empty one stays empty: the stored address of a tab a page opened is only where
+    /// it is meant to go.
     private var addressTab: StaveCore.Tab? {
         guard let tab = model.selectedTab else { return nil }
-        guard let live = liveURL(tab.id), !live.isEmpty else { return tab }
+        guard let live = liveURL(tab.id) else { return tab }
         var shown = tab
         shown.url = live
         return shown

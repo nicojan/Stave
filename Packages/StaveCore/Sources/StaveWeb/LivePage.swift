@@ -14,8 +14,11 @@ public struct PageStatus: Equatable, Sendable {
     /// The address of the document on screen; nil before the first commit. What names the page to the user reads this, so a page can't show
     /// another site's name by starting a load that never finishes.
     public var committedURL: String?
-    /// The address of the page the user sees: the document on screen, else (nothing committed yet) the one being loaded.
-    public var shownURL: String { committedURL ?? url }
+    /// The page was opened by another page's script, which can write into its first blank document before anything has loaded.
+    public var isOpenedByPage = false
+    /// The address of the page the user sees: the document on screen, else (nothing committed yet) the one being loaded. A page another page
+    /// opened has none until it commits, so its opener can't draw a page under the name of a site that never loads.
+    public var shownURL: String { committedURL ?? (isOpenedByPage ? "" : url) }
     public var title: String
     public var failure: PageFailure?
 
@@ -156,6 +159,13 @@ public final class LivePage {
     /// The address of the visit this document recorded, and the title last written for it; nil when the document is no visit.
     @ObservationIgnored private var visitURL: String?
     @ObservationIgnored private var visitTitle = ""
+    /// The back/forward entry on screen, and those this page has shown: a push makes one not seen before, going back or forward doesn't.
+    @ObservationIgnored private weak var lastEntry: WKBackForwardListItem?
+    @ObservationIgnored private let seenEntries = NSHashTable<WKBackForwardListItem>.weakObjects()
+    /// Visits recorded for `pushState` steps since the user last acted on the page or a document committed.
+    @ObservationIgnored private var pushedVisits = 0
+    static let pushedVisitLimit = 20
+    private static let pushedTitleDelay: TimeInterval = 1
 
     init(request: PageRequest, webView: WKWebView, writer: PageWriter, isContentBlockingOn: Bool, now: @escaping () -> Date) {
         tabID = request.tabID
@@ -179,6 +189,7 @@ public final class LivePage {
     /// The user clicked or typed in the page, or reloaded, went back or forward, or typed an address for it.
     public func userActed() {
         awaitsUserAction = false
+        pushedVisits = 0
     }
 
     /// The user reloaded the page or entered an address for it, which also counts as acting on it. The app calls it for a user command that
@@ -248,6 +259,8 @@ public final class LivePage {
         guard let url = webView.url?.absoluteString, !url.isEmpty else { return }
         status.url = url
         lastCommittedURL = url
+        noteEntry()
+        pushedVisits = 0
         record(.committed(url: url))
         record(.stateChanged)
         recordVisit(url)
@@ -256,13 +269,12 @@ public final class LivePage {
     /// History (decision 9): an http or https commit in a normal window is a visit. A private page (no profile) never records one, and
     /// neither does a page Stave loaded by itself (a restored tab, a stored tab shown again) until the user acts on it. The title follows
     /// in `updateVisitTitle`, once the page reports it.
-    private func recordVisit(_ url: String, title: String = "") {
+    private func recordVisit(_ url: String) {
         visitURL = nil
         visitTitle = ""
         guard let profileID = siteSettingsProfileID, !awaitsUserAction, HistoryRules.isRecordable(url), let writer else { return }
         visitURL = url
-        visitTitle = title
-        writer.recordVisit(profileID: profileID, url: url, title: title, at: now())
+        writer.recordVisit(profileID: profileID, url: url, title: "", at: now())
     }
 
     private static func withoutFragment(_ url: String) -> Substring { url.prefix { $0 != "#" } }
@@ -405,19 +417,38 @@ public final class LivePage {
         recordSameDocument(url)
     }
 
-    /// A same-document URL change (pushState, a fragment) ends the recorded visit's title window: a single-page site's later titles
-    /// belong to its later addresses, never to the committed one's row. A step that added an entry to the page's own back list (`pushState`) is a
-    /// visit too, as in Safari and Chrome; a replaced address (`replaceState`, as a map does while it is dragged) or a fragment is not.
+    /// A same-document URL change. A new entry at another address in the page's own back/forward list (`pushState`) is a visit, as in Safari and
+    /// Chrome, and ends the title window of the one before: a single-page site's later titles belong to its later addresses. Going back or
+    /// forward to an entry ends the window and is no visit; a replaced address (`replaceState`, as a map does while it is dragged) and a
+    /// fragment change neither.
     private func recordSameDocument(_ url: String) {
         guard let previous = lastCommittedURL, url != previous else { return }
-        visitURL = nil
-        visitTitle = ""
         lastCommittedURL = url
-        if webView.backForwardList.backItem?.url.absoluteString == previous, Self.withoutFragment(url) != Self.withoutFragment(previous) {
-            recordVisit(url, title: webView.title ?? "")
+        let list = webView.backForwardList
+        let movedEntry = list.currentItem == nil || list.currentItem !== lastEntry // a document given as text has no entry
+        let isKnownEntry = list.currentItem.map(seenEntries.contains) ?? false
+        noteEntry()
+        if movedEntry, Self.withoutFragment(url) != Self.withoutFragment(previous) {
+            visitURL = nil
+            visitTitle = ""
+            // A script can push without end: only so many visits per thing the user does.
+            if !isKnownEntry, list.backItem?.url.absoluteString == previous, pushedVisits < Self.pushedVisitLimit {
+                pushedVisits += 1
+                recordVisit(url)
+                // A page that keeps its title never reports one for the new address.
+                scheduleTitleFlush(Self.pushedTitleDelay) { [weak self] in
+                    guard let self, visitURL == url, visitTitle.isEmpty else { return }
+                    updateVisitTitle(webView.title ?? "")
+                }
+            }
         }
         record(.sameDocument(url: url))
         record(.stateChanged)
+    }
+
+    private func noteEntry() {
+        lastEntry = webView.backForwardList.currentItem
+        if let lastEntry { seenEntries.add(lastEntry) }
     }
 
     private func titleChanged() {
