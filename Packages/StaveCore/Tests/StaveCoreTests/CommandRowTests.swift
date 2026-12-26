@@ -92,6 +92,9 @@ struct CommandRowTests {
         let open = CommandTab(tab: Tab(slotID: UUID(), url: "https://example.com/a", title: "Docs", faviconURL: icon), section: .regular, workspaceID: home, workspaceName: "Home")
         #expect(row(.tab(open)).faviconURL == icon)
         #expect(row(.archived(ArchivedTab(profileID: UUID(), url: "https://example.org/y", title: "Old", faviconURL: icon))).faviconURL == icon)
+        // An archived tab is closed: its row shows the cached icon and never asks the site for it.
+        #expect(row(.tab(open)).fetchesFavicon)
+        #expect(!row(.archived(ArchivedTab(profileID: UUID(), url: "https://example.org/y", title: "Old", faviconURL: icon))).fetchesFavicon)
         #expect(row(tab("Docs", workspace: home, name: "Home")).faviconURL == nil)
         #expect(row(.history(HistoryVisit(profileID: UUID(), url: "https://example.net/", title: "Visit", visitedAt: Date()))).faviconURL == nil)
         #expect(row(.open(url: "https://example.net")).faviconURL == nil)

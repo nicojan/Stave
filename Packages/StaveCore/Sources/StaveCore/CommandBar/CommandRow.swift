@@ -29,6 +29,9 @@ public struct CommandRow: Equatable, Sendable {
     /// The favicon address the page reported, for tab and archived rows; the view shows the cached image in place of the symbol when it
     /// has one. A history visit stores none, so its row keeps the clock.
     public var faviconURL: String?
+    /// Whether the view may ask the site for the favicon when it isn't cached. Never for an archived tab: typing in the command bar must not
+    /// contact sites the user closed.
+    public var fetchesFavicon: Bool { icon != .archived }
 
     public init(icon: CommandRowIcon, title: String, secondary: String?, accessibilityLabel: String, faviconURL: String? = nil) {
         self.icon = icon; self.title = title; self.secondary = secondary; self.accessibilityLabel = accessibilityLabel

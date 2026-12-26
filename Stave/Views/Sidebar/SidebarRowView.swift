@@ -75,15 +75,23 @@ extension EnvironmentValues {
     @Entry var favicons: FaviconLoader? = nil
 }
 
-/// A tab's favicon when the loader has it cached (in memory or on disk), else `fallback`; it asks the loader to load the address once per
-/// address and keeps what arrives. The image has no accessibility label of its own: the row's label already names the tab.
+/// A tab's favicon when the loader has it cached (in memory or on disk), else `fallback`; it asks the loader to load the address when
+/// it appears, when the address changes and when the network comes back, and keeps what arrives. The image has no accessibility label of its own: the row's label already names the tab.
 struct Favicon<Fallback: View>: View {
     let url: String?
     var side: CGFloat = 16
+    /// False shows only an icon that is already cached and never contacts the site.
+    var fetches = true
     @ViewBuilder let fallback: () -> Fallback
 
     @Environment(\.favicons) private var loader
     @State private var loaded: Loaded?
+
+    private struct Request: Equatable {
+        let url: String?
+        let fetches: Bool
+        let networkCount: Int?
+    }
 
     private struct Loaded {
         let url: String
@@ -102,8 +110,8 @@ struct Favicon<Fallback: View>: View {
                 fallback()
             }
         }
-        .task(id: url) {
-            guard let url, let loader, let image = await loader.load(url) else { return }
+        .task(id: Request(url: url, fetches: fetches, networkCount: loader?.network.count)) {
+            guard fetches, let url, let loader, let image = await loader.load(url) else { return }
             loaded = Loaded(url: url, image: image)
         }
     }

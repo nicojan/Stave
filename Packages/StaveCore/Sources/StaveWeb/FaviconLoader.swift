@@ -42,13 +42,15 @@ public final class FaviconLoader {
     /// Addresses `image(for:)` already looked for on disk and didn't find, so a row redrawing doesn't read the disk again; `load(_:)` puts
     /// what it fetches in `images`.
     private var notOnDisk: Set<String> = []
-    /// When each address last failed; a row that asks again within `retryInterval` gets nothing, so a broken icon isn't fetched on every
-    /// redraw, and one that failed while the Mac was offline still comes back without a relaunch.
-    private var failed: [String: Date] = [:]
+    /// When each address last failed, and `network.count` when that load began. A row that asks again within `retryInterval` gets nothing, so
+    /// a broken icon isn't fetched each time its row appears, unless the network came back since.
+    private var failed: [String: (at: Date, networkCount: Int)] = [:]
+    /// Rows ask again when its count changes, so an icon missed while the Mac was offline comes back by itself.
+    public let network: NetworkReturns
     nonisolated static let retryInterval: TimeInterval = 600
     /// The clock, a seam for tests.
     var now: () -> Date = Date.init
-    private var inFlight: [String: Task<NSImage?, Never>] = [:]
+    private var inFlight: [String: (task: Task<NSImage?, Never>, networkCount: Int)] = [:]
     /// Decodes and scales a body to PNG data. A test seam; it is called from the main actor and, being nonisolated, runs off it.
     var decode: @Sendable (Data) async -> Data? = { FaviconLoader.scaledPNG($0) }
 
@@ -61,11 +63,16 @@ public final class FaviconLoader {
         cacheFolder: URL?, configuration: URLSessionConfiguration = FaviconLoader.configuration(),
         maxBytes: Int = 524_288, maxFiles: Int = 2000
     ) {
-        self.init(cacheFolder: cacheFolder, configuration: configuration, maxBytes: maxBytes, maxFiles: maxFiles, timeout: Self.defaultTimeout)
+        self.init(
+            cacheFolder: cacheFolder, configuration: configuration, maxBytes: maxBytes, maxFiles: maxFiles, timeout: Self.defaultTimeout, network: .shared
+        )
     }
 
-    /// The same with a shorter `timeout`, for tests of a slow server.
-    init(cacheFolder: URL?, configuration: URLSessionConfiguration, maxBytes: Int, maxFiles: Int, timeout: TimeInterval) {
+    /// The same with its own `timeout` (tests of a slow server) and `network`.
+    init(
+        cacheFolder: URL?, configuration: URLSessionConfiguration, maxBytes: Int, maxFiles: Int, timeout: TimeInterval, network: NetworkReturns
+    ) {
+        self.network = network
         self.cacheFolder = cacheFolder
         self.maxBytes = maxBytes
         self.maxFiles = maxFiles
@@ -104,18 +111,28 @@ public final class FaviconLoader {
     }
 
     /// The image for an address: from memory, else the cache folder, else the network. Nil when the address isn't `http`/`https` or
-    /// anything along the way fails; a failed address is tried again after `retryInterval`.
+    /// anything along the way fails; a failed address is not fetched again until `retryInterval` has passed or the network has come back.
     public func load(_ faviconURL: String) async -> NSImage? {
         guard let key = Self.key(for: faviconURL), let url = URL(string: faviconURL) else { return nil }
         if let image = images[key] { return image }
-        if let last = failed[key], abs(now().timeIntervalSince(last)) < Self.retryInterval { return nil }
-        if let running = inFlight[key] { return await running.value }
-        let task = Task { await self.fetchAndKeep(url, key: key) }
-        inFlight[key] = task
-        let image = await task.value
+        let networkCount = network.count
+        if let last = failed[key], last.networkCount == networkCount, abs(now().timeIntervalSince(last.at)) < Self.retryInterval { return nil }
+        if let running = inFlight[key] {
+            // A fetch that began before the network came back and failed says nothing about now: ask once more.
+            if let image = await running.task.value { return image }
+            return running.networkCount == networkCount ? nil : await load(faviconURL)
+        }
+        let task = Task { await self.fetchAndRecord(url, key: key, networkCount: networkCount) }
+        inFlight[key] = (task, networkCount)
+        return await task.value
+    }
+
+    /// Ends the in-flight entry before anyone waiting for the fetch goes on.
+    private func fetchAndRecord(_ url: URL, key: String, networkCount: Int) async -> NSImage? {
+        let image = await fetchAndKeep(url, key: key)
         inFlight[key] = nil
         if let image { keep(image, key: key) }
-        failed[key] = image == nil ? now() : nil
+        failed[key] = image == nil ? (now(), networkCount) : nil
         return image
     }
 
@@ -132,7 +149,8 @@ public final class FaviconLoader {
 
     private func fetchAndKeep(_ url: URL, key: String) async -> NSImage? {
         let file = cacheFolder?.appendingPathComponent(key + ".png")
-        if let file, let png = await Self.readCached(file) { return Self.image(png) }
+        // A cached file that no longer decodes is fetched again and replaced.
+        if let file, let png = await Self.readCached(file), let image = Self.image(png) { return image }
         guard let body = await Self.fetch(url, session: session, maxBytes: maxBytes, timeout: timeout),
               let png = await decode(body) else { return nil }
         if let cacheFolder, let file { await Self.store(png, at: file, in: cacheFolder, keeping: maxFiles) }

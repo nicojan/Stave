@@ -26,8 +26,17 @@ struct FaviconLoaderTests {
         return configuration
     }
 
-    private func loader(_ folder: URL?, maxFiles: Int = 2000, timeout: TimeInterval = 10) -> FaviconLoader {
-        FaviconLoader(cacheFolder: folder, configuration: configuration(), maxBytes: 524_288, maxFiles: maxFiles, timeout: timeout)
+    private func loader(_ folder: URL?, maxFiles: Int = 2000, timeout: TimeInterval = 10, network: NetworkReturns = NetworkReturns()) -> FaviconLoader {
+        FaviconLoader(cacheFolder: folder, configuration: configuration(), maxBytes: 524_288, maxFiles: maxFiles, timeout: timeout, network: network)
+    }
+
+    private func waitUntil(_ condition: () -> Bool) async throws -> Bool {
+        let deadline = ContinuousClock.now + .seconds(20)
+        while !condition() {
+            guard ContinuousClock.now < deadline else { return condition() }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        return true
     }
 
     private func cacheFiles(in folder: URL) throws -> [String] {
@@ -64,6 +73,80 @@ struct FaviconLoaderTests {
         date += 1
         #expect(await loader.load(url) != nil)
         #expect(FaviconStub.requests(to: host).count == 2)
+    }
+
+    /// The network coming back lets a failed address be fetched at once. Only a change from away to back counts, so launching online doesn't.
+    @Test func aFailedIconIsTriedAgainWhenTheNetworkReturns() async throws {
+        let host = "offline.example.com"
+        let url = "https://\(host)/favicon.png"
+        FaviconStub.set(host, .body(Data("not an image".utf8)))
+        let network = NetworkReturns(settleTime: .zero)
+        let loader = loader(nil, network: network)
+        network.pathChanged(isAvailable: true)
+        #expect(network.count == 0)
+        #expect(await loader.load(url) == nil)
+        FaviconStub.set(host, .body(FaviconFixtures.png(width: 48, height: 48)))
+        network.pathChanged(isAvailable: false)
+        #expect(await loader.load(url) == nil)
+        network.pathChanged(isAvailable: true)
+        #expect(try await waitUntil { network.count == 1 })
+        network.pathChanged(isAvailable: true)
+        #expect(network.count == 1)
+        #expect(await loader.load(url) != nil)
+        #expect(FaviconStub.requests(to: host).count == 2)
+    }
+
+    /// A return that drops again before it settled counts for nothing, and the real one that follows still counts.
+    @Test func aBriefReturnDoesNotUseUpTheRealOne() async throws {
+        let network = NetworkReturns(settleTime: .milliseconds(100))
+        network.pathChanged(isAvailable: false)
+        network.pathChanged(isAvailable: true)
+        network.pathChanged(isAvailable: false)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(network.count == 0)
+        network.pathChanged(isAvailable: true)
+        #expect(try await waitUntil { network.count == 1 })
+    }
+
+    /// A row that asks after the network came back, while a fetch from before is still running, isn't left with that fetch's failure.
+    @Test func aFetchFromBeforeTheReturnIsAskedAgain() async throws {
+        let host = "stalled.example.com"
+        let url = "https://\(host)/favicon.png"
+        FaviconStub.set(host, .body(FaviconFixtures.png(width: 48, height: 48)))
+        let network = NetworkReturns(settleTime: .zero)
+        let loader = loader(nil, network: network)
+        let gate = AsyncStream<Void>.makeStream()
+        let calls = Mutex(0)
+        loader.decode = { data in
+            let call = calls.withLock { $0 += 1; return $0 }
+            guard call == 1 else { return FaviconLoader.scaledPNG(data) }
+            for await _ in gate.stream { break }
+            return nil
+        }
+        let before = Task { await loader.load(url) }
+        try #require(try await waitUntil { calls.withLock { $0 } == 1 })
+        network.pathChanged(isAvailable: false)
+        network.pathChanged(isAvailable: true)
+        try #require(try await waitUntil { network.count == 1 })
+        let after = Task { await loader.load(url) }
+        await Task.yield()
+        gate.continuation.yield()
+        #expect(await before.value == nil)
+        #expect(await after.value != nil)
+    }
+
+    /// A cached file that doesn't decode is fetched again and replaced.
+    @Test func aBrokenCachedFileIsFetchedAgain() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("StaveTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let host = "broken-cache.example.com"
+        let url = "https://\(host)/favicon.png"
+        let file = folder.appendingPathComponent(try #require(FaviconLoader.key(for: url)) + ".png")
+        try Data("not an image".utf8).write(to: file)
+        FaviconStub.set(host, .body(FaviconFixtures.png(width: 48, height: 48)))
+        #expect(await loader(folder).load(url) != nil)
+        #expect(NSImage(data: try Data(contentsOf: file)) != nil)
     }
 
     /// A 2 MB body is refused and its transfer is cancelled at the cap, before the stub has sent it all; a declared length over the cap
