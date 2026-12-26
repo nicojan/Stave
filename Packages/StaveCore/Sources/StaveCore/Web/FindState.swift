@@ -87,6 +87,9 @@ public struct FindState: Equatable, Sendable {
         record(outcome)
     }
 
+    /// The page's document was replaced.
+    public mutating func forgetOutcome() { result = nil }
+
     /// Whether Find Next and Find Previous have something to find.
     public var canFindAgain: Bool { !query.isEmpty }
 
@@ -118,6 +121,9 @@ public struct FindSessions: Equatable, Sendable {
         lastQuery = state.query
         shown[tabID] = state.isVisible ? state : nil
     }
+
+    /// The tab's page committed a new document: the old one's outcome says nothing about it. The bar and its text stay.
+    public mutating func documentChanged(_ tabID: UUID) { shown[tabID]?.forgetOutcome() }
 
     /// The tab closed or its page went.
     public mutating func forget(_ tabID: UUID) { shown[tabID] = nil }

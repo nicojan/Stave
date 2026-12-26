@@ -144,6 +144,9 @@ final class PageEventsRouter: PageEvents {
     /// The tab's page went away or navigated: its waiting camera, microphone and sign-in questions are denied or cancelled.
     func cancelWaitingQuestions(tabID: UUID) {
         environment.pageQuestions.cancel(tabID: tabID)
+        // The document the find bars searched is gone too.
+        for controller in controllers() { controller.find.documentChanged(tabID) }
+        for controller in privateControllers() { controller.find.documentChanged(tabID) }
     }
 
     func cancelWaitingAuthQuestions(tabID: UUID, site: String) {

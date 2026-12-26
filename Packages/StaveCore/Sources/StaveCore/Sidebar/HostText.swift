@@ -21,7 +21,10 @@ public enum HostText {
         return firstLabel.lowercased().hasPrefix("xn--")
     }
 
-    /// The text between `://` (or the start, for a bare host) and the first `/`, `?` or `#`; nil for a non-web address.
+    private static let authorityEnds: Set<Character> = ["/", "\\", "?", "#"]
+
+    /// The text between `://` (or the start, for a bare host) and the first `/`, `\`, `?` or `#`; nil for a non-web address. WebKit reads a
+    /// backslash in a web address as a slash.
     private static func authority(of url: String) -> Substring? {
         var text = Substring(url)
         if text.contains("://") {
@@ -29,10 +32,10 @@ public enum HostText {
             text = text[text.index(colon, offsetBy: 3)...]
         } else if let colon = text.firstIndex(of: ":"), URLScheme.scheme(of: url) != nil {
             // "mailto:x" and "data:..." are non-web; "example.com:8443" is a bare host with a port.
-            let afterColon = text[text.index(after: colon)...].prefix { $0 != "/" && $0 != "?" && $0 != "#" }
+            let afterColon = text[text.index(after: colon)...].prefix { !authorityEnds.contains($0) }
             guard !afterColon.isEmpty, afterColon.allSatisfy(\.isASCII), afterColon.allSatisfy(\.isNumber) else { return nil }
         }
-        return text.prefix { $0 != "/" && $0 != "?" && $0 != "#" }
+        return text.prefix { !authorityEnds.contains($0) }
     }
 
     /// The host within an authority: after the last `@`, without the port, an IPv6 literal kept with its brackets.

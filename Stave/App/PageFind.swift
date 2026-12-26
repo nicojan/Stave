@@ -81,8 +81,10 @@ final class PageFind {
         guard let search, let page = shownPage(), page.tabID == tabID else { return }
         Task { @MainActor [weak self, weak page] in
             guard let page else { return }
+            let commits = page.commitCount
             let outcome = await PageTools.find(search.query, backwards: search.backwards, in: page.webView)
-            guard let self, self.sessions.state(for: tabID).isVisible else { return }
+            // An answer about a document that was replaced meanwhile is dropped.
+            guard let self, page.commitCount == commits, self.sessions.state(for: tabID).isVisible else { return }
             self.sessions.update(tabID) { $0.record(outcome, for: search.query) }
         }
     }
@@ -91,6 +93,12 @@ final class PageFind {
     func hide(in tabID: UUID) {
         sessions.update(tabID) { $0.hide() }
         focusPage(tabID)
+    }
+
+    /// The tab's page committed a new document: "Not found" was about the old one.
+    func documentChanged(_ tabID: UUID) {
+        guard sessions.state(for: tabID).result != nil else { return }
+        sessions.documentChanged(tabID)
     }
 
     /// The tab closed: its bar goes with it.

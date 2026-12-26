@@ -27,6 +27,13 @@ struct HostTextTests {
         }
     }
 
+    /// WebKit reads a backslash in a web address as a slash, so the host ends there: the name shown is the site that loads.
+    @Test func aBackslashEndsTheHost() {
+        #expect(HostText.host(of: #"https://example.net\@example.com/"#) == "example.net")
+        #expect(HostText.host(of: #"https://example.net\.example.com/"#) == "example.net")
+        #expect(HostText.host(of: #"example.net:8080\@example.com"#) == "example.net")
+    }
+
     @Test func punycodeIsTheFirstLabel() {
         #expect(HostText.isPunycode("xn--bcher-kva.example"))
         #expect(HostText.isPunycode("XN--bcher-kva.example"))
@@ -50,6 +57,15 @@ struct HostTextTests {
         #expect(DisplayText.monogram(for: tab(title: "  lead")) == "L")
         #expect(DisplayText.monogram(for: tab(title: "\n\tlead")) == "L")
         #expect(DisplayText.monogram(for: tab(title: "   ")) == "?")
+    }
+
+    /// Zero-width characters, direction marks and control characters draw nothing, so a title that starts with one never gives a blank tile.
+    @Test func monogramSkipsLeadingInvisibles() {
+        #expect(DisplayText.monogram(for: tab(title: "\u{200B}lead")) == "L")
+        #expect(DisplayText.monogram(for: tab(title: "\u{200E} \u{FEFF}lead")) == "L")
+        #expect(DisplayText.monogram(for: tab(title: "\u{0007}lead")) == "L")
+        #expect(DisplayText.monogram(for: tab(title: "\u{200B}\u{2060}")) == "?")
+        #expect(DisplayText.monogram(for: tab(title: "👩‍💻 work")) == "👩‍💻")
     }
 
     @Test func punycodeMonogramUsesTitle() {

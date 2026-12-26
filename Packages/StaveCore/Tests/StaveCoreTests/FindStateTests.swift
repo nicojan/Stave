@@ -124,6 +124,24 @@ struct FindStateTests {
         #expect(sessions.state(for: nil) == FindState(query: "alpha"))
     }
 
+    /// A new document in the tab forgets the old one's outcome; the bar and its text stay, and another tab's bar and the last text don't change.
+    @Test func aNewDocumentForgetsTheOutcome() {
+        let first = UUID()
+        let second = UUID()
+        var sessions = FindSessions()
+        sessions.update(first) { $0.show(); $0.setQuery("alpha"); $0.record(.notFound) }
+        sessions.update(second) { $0.show(); $0.setQuery("beta"); $0.record(.notFound) }
+        sessions.documentChanged(first)
+        #expect(sessions.state(for: first).statusText == nil)
+        #expect(sessions.state(for: first).isVisible)
+        #expect(sessions.state(for: first).query == "alpha")
+        #expect(sessions.state(for: second).statusText == FindText.notFound)
+        #expect(sessions.lastQuery == "beta")
+        let before = sessions
+        sessions.documentChanged(UUID())
+        #expect(sessions == before)
+    }
+
     @Test func findText() {
         #expect(FindText.notFound == "Not found")
     }
