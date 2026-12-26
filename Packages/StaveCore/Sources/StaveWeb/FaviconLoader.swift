@@ -2,6 +2,7 @@ import AppKit
 import CryptoKit
 import Foundation
 import ImageIO
+import StaveCore
 import UniformTypeIdentifiers
 
 /// Fetches the favicon a page reported, without cookies, and keeps a scaled copy (plan 5 decision 10, Review Focus 5).
@@ -13,7 +14,7 @@ import UniformTypeIdentifiers
 /// private window) nothing is written. A favicon is outside data: anything strange makes the load return nil, and the row keeps its
 /// fallback.
 @MainActor
-public final class FaviconLoader {
+public final class FaviconLoader: SiteIconRemoving {
     /// The widest or tallest image accepted, in pixels.
     public nonisolated static let maxPixelSide = 1024
     /// The stored image's side in pixels: 32 pt at 2x.
@@ -50,6 +51,8 @@ public final class FaviconLoader {
     nonisolated static let retryInterval: TimeInterval = 600
     /// The clock, a seam for tests.
     var now: () -> Date = Date.init
+    /// How many times the icons were removed: a fetch that began before a removal leaves no file behind.
+    private var clearCount = 0
     private var inFlight: [String: (task: Task<NSImage?, Never>, networkCount: Int)] = [:]
     /// Decodes and scales a body to PNG data. A test seam; it is called from the main actor and, being nonisolated, runs off it.
     var decode: @Sendable (Data) async -> Data? = { FaviconLoader.scaledPNG($0) }
@@ -142,6 +145,16 @@ public final class FaviconLoader {
         Self.prune(folder: cacheFolder, keeping: maxFiles)
     }
 
+    /// Clear History, all of it: forgets every icon, in memory and on disk. Only the cache's own files go. Every file is tried; the first
+    /// failure is thrown.
+    public func removeAllSiteIcons() async throws {
+        clearCount += 1
+        images = [:]
+        failed = [:]
+        guard let cacheFolder else { return }
+        try await Self.removeAll(in: cacheFolder)
+    }
+
     private func keep(_ image: NSImage, key: String) {
         if images.count >= maxFiles, let any = images.keys.first { images[any] = nil }
         images[key] = image
@@ -151,9 +164,14 @@ public final class FaviconLoader {
         let file = cacheFolder?.appendingPathComponent(key + ".png")
         // A cached file that no longer decodes is fetched again and replaced.
         if let file, let png = await Self.readCached(file), let image = Self.image(png) { return image }
+        let clears = clearCount
         guard let body = await Self.fetch(url, session: session, maxBytes: maxBytes, timeout: timeout),
               let png = await decode(body) else { return nil }
-        if let cacheFolder, let file { await Self.store(png, at: file, in: cacheFolder, keeping: maxFiles) }
+        if let cacheFolder, let file, clears == clearCount {
+            await Self.store(png, at: file, in: cacheFolder, keeping: maxFiles)
+            // Removed while it was being written: the removal may have missed it.
+            if clears != clearCount { try? FileManager.default.removeItem(at: file) }
+        }
         return Self.image(png)
     }
 
@@ -201,6 +219,18 @@ extension FaviconLoader {
             return
         }
         prune(folder: folder, keeping: maxFiles)
+    }
+
+    nonisolated static func removeAll(in folder: URL) async throws {
+        guard FileManager.default.fileExists(atPath: folder.path) else { return }
+        let own = try FileManager.default.contentsOfDirectory(atPath: folder.path).filter(isOwnFile)
+        var failure: (any Error)?
+        for name in own {
+            let file = folder.appendingPathComponent(name)
+            // A file another removal or a prune already took is gone, which is all that was asked.
+            do { try FileManager.default.removeItem(at: file) } catch where FileManager.default.fileExists(atPath: file.path) { failure = failure ?? error } catch {}
+        }
+        if let failure { throw failure }
     }
 
     nonisolated static func prune(folder: URL, keeping maxFiles: Int) {

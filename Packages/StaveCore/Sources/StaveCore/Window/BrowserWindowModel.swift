@@ -67,6 +67,8 @@ public final class BrowserWindowModel: CommandBarWindow {
     @ObservationIgnored private var focusSerial = 0
     /// Set by the app: removes website data for Clear History's "Also remove cookies and website data".
     @ObservationIgnored public weak var websiteData: WebsiteDataRemoving?
+    /// The saved site icons, emptied when all history is cleared. Nil when there is no icon cache.
+    @ObservationIgnored public weak var siteIcons: SiteIconRemoving?
     /// The app's downloads list: Clear History removes the profile's ended rows from the store, and the open list follows.
     @ObservationIgnored public weak var downloads: DownloadList?
 
@@ -767,22 +769,38 @@ public final class BrowserWindowModel: CommandBarWindow {
         let profileID = snapshot.profile.id
         let since = range.since(now: now, calendar: calendar)
         var historyCleared = false
+        var iconsFailed = false
         let cleared = await Task.detached { Result { try store.clearHistory(profileID: profileID, since: since) } }.value
         switch cleared {
         case .success:
             historyCleared = true
             lastError = nil
             downloads?.forgetEnded(owner: .profile(profileID), since: since)
+            if range == .all { iconsFailed = await !removeSiteIcons() }
         case .failure(let error):
             NSLog("Stave: could not clear history: \(error)")
             lastError = StoreErrorText.message(for: error)
         }
         history?.reload()
         guard alsoWebsiteData else { return }
-        await removeWebsiteData(profileID: profileID, since: since ?? .distantPast, historyCleared: historyCleared)
+        await removeWebsiteData(profileID: profileID, since: since ?? .distantPast, historyCleared: historyCleared, iconsFailed: iconsFailed)
     }
 
-    private func removeWebsiteData(profileID: UUID, since: Date, historyCleared: Bool) async {
+    /// The icons show which sites had tabs. They carry no visit date and aren't kept per profile, so they go only with all history, and all
+    /// at once; open tabs ask for theirs again.
+    /// False when some are still there.
+    private func removeSiteIcons() async -> Bool {
+        do {
+            try await siteIcons?.removeAllSiteIcons()
+            return true
+        } catch {
+            NSLog("Stave: could not remove the site icons while clearing history: \(error)")
+            lastError = HistoryText.siteIconsNotRemoved
+            return false
+        }
+    }
+
+    private func removeWebsiteData(profileID: UUID, since: Date, historyCleared: Bool, iconsFailed: Bool) async {
         let store = store
         do {
             guard let remover = websiteData else { throw StoreError.notFound }
@@ -790,7 +808,11 @@ public final class BrowserWindowModel: CommandBarWindow {
             try await remover.removeWebsiteData(storeIDs: storeIDs, since: since)
         } catch {
             NSLog("Stave: could not remove website data while clearing history: \(error)")
-            lastError = historyCleared ? HistoryText.websiteDataNotRemoved : HistoryText.historyAndWebsiteDataNotRemoved
+            lastError = switch (historyCleared, iconsFailed) {
+            case (false, _): HistoryText.historyAndWebsiteDataNotRemoved
+            case (true, true): HistoryText.siteIconsAndWebsiteDataNotRemoved
+            case (true, false): HistoryText.websiteDataNotRemoved
+            }
         }
     }
 

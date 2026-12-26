@@ -8,3 +8,10 @@ public protocol WebsiteDataRemoving: AnyObject {
     /// Removes the data of every type modified at or after `since` from each store named by its `dataStoreID`. Throws when it could not.
     func removeWebsiteData(storeIDs: [UUID], since: Date) async throws
 }
+
+/// Removes the saved site icons for Clear History's "all history". StaveWeb's `FaviconLoader` does it; tests use a fake.
+@MainActor
+public protocol SiteIconRemoving: AnyObject {
+    /// Empties the icon cache of every profile (it is one flat folder). Throws when a file could not be removed.
+    func removeAllSiteIcons() async throws
+}

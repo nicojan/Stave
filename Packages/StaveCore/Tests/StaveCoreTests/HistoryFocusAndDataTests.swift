@@ -251,6 +251,36 @@ struct HistoryFocusAndDataTests {
         #expect(remover.calls.last?.since == .distantPast)
     }
 
+    /// The saved site icons go with "all history" only: they carry no visit date, so a shorter range can't tell which to remove. A failure
+    /// is shown, and icons are kept when the history itself couldn't be cleared.
+    @Test func clearingAllHistoryRemovesTheSiteIcons() async throws {
+        let world = try makeWorld()
+        let model = try makeModel(world)
+        let icons = FakeSiteIcons()
+        model.siteIcons = icons
+        for range in HistoryClearRange.allCases where range != .all { await model.clearHistory(range, alsoWebsiteData: false) }
+        #expect(icons.calls == 0)
+        await model.clearHistory(.all, alsoWebsiteData: false)
+        #expect(icons.calls == 1)
+        #expect(model.lastError == nil)
+        icons.fails = true
+        await model.clearHistory(.all, alsoWebsiteData: false)
+        #expect(model.lastError == HistoryText.siteIconsNotRemoved)
+        // The website data goes, then fails too: the icons' failure is still named.
+        let remover = FakeWebsiteDataRemover()
+        model.websiteData = remover
+        await model.clearHistory(.all, alsoWebsiteData: true)
+        #expect(model.lastError == HistoryText.siteIconsNotRemoved)
+        remover.fails = true
+        await model.clearHistory(.all, alsoWebsiteData: true)
+        #expect(model.lastError == HistoryText.siteIconsAndWebsiteDataNotRemoved)
+        let calls = icons.calls
+        try await world.database.writer.write { db in try db.drop(table: "historyVisit") }
+        await model.clearHistory(.all, alsoWebsiteData: false)
+        #expect(icons.calls == calls)
+        #expect(HistoryText.clearPromptMessage.contains("site icons"))
+    }
+
     @Test func clearHistoryWithoutTheBoxKeepsWebsiteData() async throws {
         let world = try makeWorld()
         try world.store.recordVisit(profileID: world.profile.id, url: "https://example.com/", title: "A", at: world.clock.date)
@@ -307,5 +337,15 @@ struct HistoryFocusAndDataTests {
         try world.database.writer.write { db in try db.drop(table: "historyVisit") }
         #expect(throws: (any Error).self) { try world.store.trimHistoryBySetting() } // the control: the trim itself does fail
         try world.store.launchMaintenance()
+    }
+}
+
+@MainActor private final class FakeSiteIcons: SiteIconRemoving {
+    struct Failure: Error {}
+    var calls = 0
+    var fails = false
+    func removeAllSiteIcons() async throws {
+        calls += 1
+        if fails { throw Failure() }
     }
 }

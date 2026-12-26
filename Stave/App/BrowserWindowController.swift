@@ -79,6 +79,7 @@ final class BrowserWindowController: NSObject, NSWindowDelegate {
         observeFocusRequest()
         showSelected()
         model.websiteData = environment.websiteDataRemover
+        model.siteIcons = environment.favicons
         model.downloads = environment.downloads
     }
 

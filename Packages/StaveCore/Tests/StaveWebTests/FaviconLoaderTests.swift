@@ -135,6 +135,52 @@ struct FaviconLoaderTests {
         #expect(await after.value != nil)
     }
 
+    /// Clear History empties the cache in memory and on disk, leaves files that aren't the cache's own, and a fetch still running then
+    /// doesn't put its icon back on disk.
+    @Test func removingAllIconsEmptiesTheCache() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("StaveTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let png = FaviconFixtures.png(width: 48, height: 48)
+        FaviconStub.set("kept.example.com", .body(png))
+        FaviconStub.set("running.example.com", .body(png))
+        let loader = loader(folder)
+        try await loader.removeAllSiteIcons() // no folder yet: nothing to do
+        #expect(await loader.load("https://kept.example.com/favicon.png") != nil)
+        #expect(try cacheFiles(in: folder).count == 1)
+        try Data().write(to: folder.appendingPathComponent("notes.txt"))
+
+        let gate = AsyncStream<Void>.makeStream()
+        let started = Mutex(false)
+        loader.decode = { data in
+            started.withLock { $0 = true }
+            for await _ in gate.stream { break }
+            return FaviconLoader.scaledPNG(data)
+        }
+        let running = Task { await loader.load("https://running.example.com/favicon.png") }
+        try #require(try await waitUntil { started.withLock { $0 } })
+        try await loader.removeAllSiteIcons()
+        #expect(loader.image(for: "https://kept.example.com/favicon.png") == nil)
+        gate.continuation.yield()
+        #expect(await running.value != nil)
+        #expect(try cacheFiles(in: folder) == ["notes.txt"])
+    }
+
+    /// One file that can't be removed is reported, and the others go all the same.
+    @Test func aFailedIconRemovalIsReportedAfterTryingEveryFile() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("StaveTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let names = ["a", "b", "c"].map { String(repeating: $0, count: 64) + ".png" }
+        for name in names { try Data().write(to: folder.appendingPathComponent(name)) }
+        let stuck = folder.appendingPathComponent(names[1]).path
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: stuck)
+        defer {
+            try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: stuck)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        await #expect(throws: (any Error).self) { try await loader(folder).removeAllSiteIcons() }
+        #expect(try cacheFiles(in: folder) == [names[1]])
+    }
+
     /// A cached file that doesn't decode is fetched again and replaced.
     @Test func aBrokenCachedFileIsFetchedAgain() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("StaveTests-\(UUID().uuidString)", isDirectory: true)

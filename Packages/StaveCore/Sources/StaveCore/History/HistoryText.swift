@@ -16,13 +16,17 @@ public enum HistoryText {
     public static let yesterday = "Yesterday"
 
     public static let clearPromptTitle = "Clear History"
-    public static let clearPromptMessage = "The pages you visited in the chosen range are removed from history. With the box ticked, cookies and other website data from the same range are removed too, which may sign you out of websites. Your tabs, pinned tabs, archive and downloaded files stay."
+    public static let clearPromptMessage = "The pages you visited in the chosen range are removed from history. With the box ticked, cookies and other website data from the same range are removed too, which may sign you out of websites. Clearing all history also removes the saved site icons of every profile. Your tabs, pinned tabs, archive and downloaded files stay."
     /// The Clear History sheet's checkbox (question 16, answered 2026-11-14): ticked by default, as Safari and Firefox clear website data
     /// with history.
     public static let clearWebsiteDataCheckbox = "Also remove cookies and website data"
     public static let clearWebsiteDataByDefault = true
     /// Shown when the history was cleared but the website data could not be removed.
     public static let websiteDataNotRemoved = "History was cleared, but Stave couldn't remove the cookies and website data."
+    /// Shown when all history was cleared but some saved site icons are still there.
+    public static let siteIconsNotRemoved = "History was cleared, but Stave couldn't remove the saved site icons."
+    /// Shown when the history was cleared but neither the icons nor the website data could be removed.
+    public static let siteIconsAndWebsiteDataNotRemoved = "History was cleared, but Stave couldn't remove the saved site icons, the cookies and the website data."
     /// Shown when neither could be removed: it must never say the history was cleared.
     public static let historyAndWebsiteDataNotRemoved = "Stave couldn't clear the history or remove the cookies and website data."
     public static let clearRangeLabel = "Clear:"
