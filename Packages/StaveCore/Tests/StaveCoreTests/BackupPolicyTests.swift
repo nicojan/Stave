@@ -146,6 +146,16 @@ import Testing
         #expect(!BackupPolicy.toDelete(existing: [farFuture, regular(recent)], now: now).contains(farFuture))
     }
 
+    /// A pre-migration copy dated ahead of a clock that was wrong once never pushes out the one just made; both are kept, and the older rest go.
+    @Test func aFarFuturePremigrationCopyDoesNotReplaceTheRealOne() {
+        let now = utc(2026, 11, 10, 12)
+        let farFuture = premigration(now.addingTimeInterval(365 * 24 * 3600))
+        let justMade = premigration(now)
+        let older = premigration(now.addingTimeInterval(-24 * 3600))
+        #expect(BackupPolicy.toDelete(existing: [farFuture, justMade, older], now: now) == [older])
+        #expect(BackupPolicy.toDelete(existing: [farFuture], now: now).isEmpty)
+    }
+
     @Test func waitBeforeTheFirstPeriodicCopy() {
         let now = utc(2026, 11, 10, 12)
         #expect(BackupPolicy.waitBeforeFirstPeriodicCopy(.due, now: now) == 0)

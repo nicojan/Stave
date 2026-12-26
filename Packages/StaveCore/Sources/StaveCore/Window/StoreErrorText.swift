@@ -31,16 +31,21 @@ public extension StoreErrorText {
         switch error as? StoreError {
         case .newerSchema?: ("This copy of Stave is older than the one that last used your data. Install the newest Stave to open it.", nil)
         case .backupFailed(let cause)?: (message(for: error), backupAdvice(cause))
-        default: ("Stave could not open its data.", "\(error)")
+        default: (
+            "Stave could not open its data.",
+            DatabaseBackups.failure(error) == .checkFailed ? "\(damagedAdvice)\n\n\(error)" : "\(error)"
+        )
         }
     }
+
+    private static let damagedAdvice = "The data may be damaged. The Backups folder in Stave's data folder may have an earlier copy; “Backups” in Stave's README says how to restore one."
 
     /// Why the copy before an update failed, and what the user can do about it.
     private static func backupAdvice(_ cause: BackupError) -> String {
         let advice = switch cause {
         case .diskFull: "There isn't enough disk space. Free some and open Stave again."
         case .folderUnavailable: "The Backups folder can't be made in Stave's data folder. Check that you can write to that folder and that no file there is named “Backups”."
-        case .checkFailed: "The copy didn't pass its check, so the data may be damaged. The Backups folder in Stave's data folder may have an earlier copy; “Backups” in Stave's README says how to restore one."
+        case .checkFailed: damagedAdvice
         case .renameFailed: "The finished copy couldn't be saved in the Backups folder."
         case .copyFailed(let detail): "The copy failed: \(detail)"
         }

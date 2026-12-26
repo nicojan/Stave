@@ -129,7 +129,7 @@ public enum SettingsCopy {
         case .folderUnavailable?: "the Backups folder can't be made"
         case .diskFull?: "there isn't enough disk space"
         case .copyFailed(let detail)?: "the copy failed (\(detail))"
-        case .checkFailed?: "the copy didn't pass its check"
+        case .checkFailed?: "the data may be damaged"
         case .renameFailed?: "the finished copy couldn't be saved"
         case nil: "the reason is unknown"
         }

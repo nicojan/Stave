@@ -117,10 +117,14 @@ public enum BackupPolicy {
     }
 
     /// The copies to delete: everything except the `hourly` newest regular copies, the newest regular copy of each of the last
-    /// `dailyDays` UTC days, and the newest pre-migration copy (however old; it never takes a regular slot). A subset of `existing`.
+    /// `dailyDays` UTC days, and the newest pre-migration copy (however old; it never takes a regular slot). A pre-migration copy dated more
+    /// than `interval` after `now` (the clock was wrong once) is kept beside the newest usable one, so a far-off date never replaces the copy just made.
+    /// A subset of `existing`.
     public static func toDelete(existing: [BackupCopy], now: Date, hourly: Int = 10, dailyDays: Int = 3) -> [BackupCopy] {
+        let premigration = existing.filter { $0.kind == .premigration }
+        let usable = premigration.filter { $0.date.timeIntervalSince(now) <= interval }
         let keep = keptRegular(existing.filter { $0.kind == .regular }, now: now, hourly: hourly, dailyDays: dailyDays)
-            .union(newest(existing.filter { $0.kind == .premigration }).map { [$0] } ?? [])
+            .union([newest(premigration), newest(usable)].compactMap { $0 })
         return existing.filter { !keep.contains($0) }
     }
 

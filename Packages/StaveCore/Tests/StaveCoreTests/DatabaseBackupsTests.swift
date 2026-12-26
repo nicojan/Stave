@@ -309,8 +309,37 @@ import Testing
         guard case .copyFailed? = cause(.SQLITE_IOERR) else { Issue.record("a read error lost its cause"); return }
     }
 
-    /// Really damaged data, met while it is being copied, is called damage.
-    @Test func aDamagedDatabaseIsCalledDamaged() throws {
+    /// Damage past the first page opens fine and is met only while the copy is made: `copy` itself must call it damage.
+    @Test func damageMetDuringTheCopyIsCalledDamaged() throws {
+        let (database, file) = try makeTempDatabase()
+        try database.close()
+        let folder = file.deletingLastPathComponent()
+        let damaged = folder.appendingPathComponent("damaged-page.sqlite")
+        let source = try DatabaseQueue(path: damaged.path)
+        let pageSize = try source.write { db in
+            try db.execute(sql: "CREATE TABLE item (text TEXT)")
+            for _ in 0..<200 { try db.execute(sql: "INSERT INTO item VALUES (?)", arguments: [String(repeating: "x", count: 500)]) }
+            return try Int.fetchOne(db, sql: "PRAGMA page_size") ?? 4096
+        }
+        try source.close()
+        // Page 2 is the table's root page.
+        let handle = try FileHandle(forWritingTo: damaged)
+        try handle.seek(toOffset: UInt64(pageSize))
+        try handle.write(contentsOf: Data(repeating: 0xFF, count: pageSize))
+        try handle.close()
+
+        var readOnly = Configuration()
+        readOnly.readonly = true
+        let queue = try DatabaseQueue(path: damaged.path, configuration: readOnly)
+        let backups = folder.appendingPathComponent("B")
+        #expect(throws: BackupError.checkFailed) {
+            try DatabaseBackups.copy(from: queue, to: backups, kind: .regular, excludedTables: [], now: fixedNow)
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: backups.path).isEmpty)
+    }
+
+    /// A file that is no database at all fails when it is opened, before any copy; that error is called damage too.
+    @Test func aFileThatIsNoDatabaseIsCalledDamaged() throws {
         let (database, file) = try makeTempDatabase()
         try database.close()
         let folder = file.deletingLastPathComponent()

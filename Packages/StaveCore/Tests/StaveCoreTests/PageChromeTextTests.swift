@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import Testing
 @testable import StaveCore
 
@@ -45,6 +46,10 @@ struct PageChromeTextTests {
         #expect(details.map { $0.contains("disk space") } == [true, false, false, false, false])
         #expect(details[4].contains("disk I/O error"))
         #expect(details.allSatisfy { $0.hasSuffix("Your data was not changed.") })
+        // Damage found on opening, with no update pending, names the backups too.
+        let damaged = StoreErrorText.openFailure(DatabaseError(resultCode: .SQLITE_NOTADB))
+        #expect(damaged.message == "Stave could not open its data.")
+        #expect(damaged.detail?.contains("Backups folder") == true)
         let other = StoreErrorText.openFailure(CocoaError(.fileNoSuchFile))
         #expect(other.message == "Stave could not open its data.")
         #expect(other.detail?.isEmpty == false)
