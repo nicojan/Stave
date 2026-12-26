@@ -171,6 +171,9 @@ struct PageLifecycleTests {
         #expect(window.rows.contains { $0.id == .tab(quiet) })
 
         window.close(opener.id)
+        // A tab another page can draw in before it loads names no site in its row.
+        let drawn = try #require(window.openLinkedTab(url: "https://bank.example/", opener: quiet, select: false, namesSite: false))
+        #expect(window.snapshot.regular.first { $0.id == drawn }.map(DisplayText.title) == DisplayText.newTabTitle)
         #expect(window.openLinkedTab(url: "https://example.net/x", opener: opener.id, select: true) == nil)
     }
 

@@ -178,8 +178,9 @@ public final class FaviconLoader: SiteIconRemoving {
             failed[key] = nil
             guard clears == clearCount else { return image }
             // Written over the old one, which stays if this fails. Also when the picture is the same: the new date starts the next period.
-            await Self.store(png, at: file, in: cacheFolder, keeping: maxFiles)
-            try? FileManager.default.setAttributes([.creationDate: now()], ofItemAtPath: file.path)
+            if await Self.store(png, at: file, in: cacheFolder, keeping: maxFiles) {
+                try? FileManager.default.setAttributes([.creationDate: now()], ofItemAtPath: file.path)
+            }
             if clears != clearCount { try? FileManager.default.removeItem(at: file) }
             guard png != old else { return image }
             keep(image, key: key)
@@ -255,15 +256,18 @@ extension FaviconLoader {
         return data
     }
 
-    nonisolated static func store(_ png: Data, at file: URL, in folder: URL, keeping maxFiles: Int) async {
+    /// False when it could not be written; what was there before stays.
+    @discardableResult
+    nonisolated static func store(_ png: Data, at file: URL, in folder: URL, keeping maxFiles: Int) async -> Bool {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try png.write(to: file, options: .atomic)
         } catch {
             NSLog("Stave: could not cache a favicon: \(error)")
-            return
+            return false
         }
         prune(folder: folder, keeping: maxFiles)
+        return true
     }
 
     nonisolated static func removeAll(in folder: URL) async throws {

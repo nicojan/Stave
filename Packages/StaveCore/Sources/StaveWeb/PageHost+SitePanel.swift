@@ -90,7 +90,7 @@ extension PageHost {
     /// other too, which may be on another site.
     func applyBlocking(in scope: SiteScope, site: String, ownTab: UUID? = nil) {
         let wanted = rememberedDecision(in: scope, host: site, key: .contentBlocking) != .deny
-        for page in sitePages(in: scope, site: site) where (page.isContentBlockingOn != wanted || page.blockingHost != site) && (page.tabID == ownTab || !sharesContentController(page)) {
+        for page in sitePages(in: scope, site: site) where (page.isContentBlockingOn != wanted || (page.tabID == ownTab && page.blockingHost != site)) && (page.tabID == ownTab || !sharesContentController(page)) {
             page.isContentBlockingOn = wanted
             page.blockingHost = site
             attachRuleLists(to: page)

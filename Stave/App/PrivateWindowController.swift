@@ -124,7 +124,7 @@ final class PrivateWindowController: NSObject, NSWindowDelegate {
 
     // MARK: - Pages
 
-    private var pageHost: PageHost { environment.pageHost }
+    var pageHost: PageHost { environment.pageHost }
 
     /// The selected tab's page, if it has one.
     var shownPage: LivePage? { model.selectedTabID.flatMap { pageHost.existingPage($0) } }
@@ -235,6 +235,8 @@ final class PrivateWindowController: NSObject, NSWindowDelegate {
         let id = model.open(url: url, below: opener, select: false)
         let request = request(tabID: id, url: url, title: "", openedByUser: pageHost.linkOpenedByUser(opener: opener))
         if let webView {
+            // Its opener can draw in it before it loads: the row names no site until its own page commits.
+            model.update(id, url: url, title: DisplayText.newTabTitle, faviconURL: nil)
             _ = pageHost.adopt(webView, as: request, writer: self)
         } else {
             _ = pageHost.page(for: request, writer: self)

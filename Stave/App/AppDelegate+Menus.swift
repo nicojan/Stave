@@ -43,7 +43,7 @@ extension AppDelegate {
         let moveTargets = model.moveTargets(for: model.sidebarHighlight)
         let section = model.selectedSection
         let pageMenu = PageMenuState.from(
-            status: controller.shownPage.map { Self.summary(of: $0, section: section) }, sheetOpen: busy, historyShown: model.isShowingHistory
+            status: controller.shownPage.map { Self.summary(of: $0, host: controller.pageHost, section: section) }, sheetOpen: busy, historyShown: model.isShowingHistory
         )
         let hasDownloads = environment?.downloads.hasItems(for: .profile(model.snapshot.profile.id)) ?? false
         return MenuSnapshot(
@@ -87,7 +87,7 @@ extension AppDelegate {
     /// The menus for a key private window: only the page commands; no workspaces, tab actions or moves.
     private static func privateMenu(_ controller: PrivateWindowController, compact: Bool, hasDownloads: Bool) -> MenuSnapshot {
         let busy = controller.window.attachedSheet != nil
-        let pageMenu = PageMenuState.from(status: controller.shownPage.map { summary(of: $0, isPrivate: true) }, sheetOpen: busy)
+        let pageMenu = PageMenuState.from(status: controller.shownPage.map { summary(of: $0, host: controller.pageHost, isPrivate: true) }, sheetOpen: busy)
         return MenuSnapshot(
             compact: compact, busy: busy, pageMenu: pageMenu, findMenu: FindMenuState.from(pageMenu: pageMenu, find: controller.find.current),
             tabKeys: TabShortcutMenuState.from(busy: busy, isPrivate: true, tabCount: controller.model.tabs.count, hasDownloads: hasDownloads)
@@ -96,12 +96,12 @@ extension AppDelegate {
 
     /// A live page's status for the page menu. The blocking toggle applies only to a page with a web site (`PageMenuState.blockingState`).
     /// `section` is where the selected tab sits, for ⌘D's rule; a private window's page has none.
-    static func summary(of page: LivePage, section: SlotSection? = nil, isPrivate: Bool = false) -> PageStatusSummary {
+    static func summary(of page: LivePage, host: PageHost, section: SlotSection? = nil, isPrivate: Bool = false) -> PageStatusSummary {
         // Reads `menuFields`, not `status`: the menus rebuild only when a field they use changes, not on every title or progress tick.
         let fields = page.menuFields
         return PageStatusSummary(
             isLoading: fields.isLoading, canGoBack: fields.canGoBack, canGoForward: fields.canGoForward,
-            hasPage: true, blockingOn: PageMenuState.blockingState(url: fields.url, isOn: page.isContentBlockingOn),
+            hasPage: true, blockingOn: PageMenuState.blockingState(url: fields.url, isOn: host.isContentBlockingOn(for: page)),
             hasFailure: fields.hasFailure, isBlank: PageMenuState.isBlank(url: fields.url), zoom: page.zoom,
             inspectorAvailable: PageTools.canShowInspector(page.webView), sourceAvailable: PageTools.canShowPageSource(page.webView),
             selectedSection: section, isPrivate: isPrivate, hasSite: SitePanelSite.host(forPageURL: fields.url) != nil

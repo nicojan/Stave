@@ -14,7 +14,7 @@ extension BrowserWindowController: PageEvents {
     /// adopted before returning (an unadopted one is refused by the delegate). A background ⌘-click tab gets its page now (decision 2).
     func openLinkedTab(opener: UUID, url: String, select: Bool, webView: WKWebView?) -> UUID? {
         guard NavigationPolicy.decide(url, isMainFrame: true, source: .page(userGesture: true)) == .allow,
-              let id = model.openLinkedTab(url: url, opener: opener, select: select) else { return nil }
+              let id = model.openLinkedTab(url: url, opener: opener, select: select, namesSite: webView == nil) else { return nil }
         let storeID: UUID
         do {
             storeID = try environment.store.dataStoreID(forTab: id)

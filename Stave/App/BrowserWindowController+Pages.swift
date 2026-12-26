@@ -5,7 +5,7 @@ import WebKit
 
 /// Showing the selected tab's live page, the page commands, typed navigation and the page lifecycle.
 extension BrowserWindowController: PageLifecycle {
-    private var pageHost: PageHost { environment.pageHost }
+    var pageHost: PageHost { environment.pageHost }
 
     /// The selected tab's page when this window shows it (placement `.here`), else nil.
     var shownPage: LivePage? {

@@ -403,17 +403,21 @@ public final class BrowserWindowModel: CommandBarWindow {
     /// when `select` is true, and it keeps the opener's container: the page WebKit makes for it shares the opener's data store, so the stored
     /// tab must too. Nil when the opener is gone.
     @discardableResult
-    public func openLinkedTab(url: String, opener: UUID, select shouldSelect: Bool) -> UUID? {
+    /// `namesSite` false: another page's script can draw in the tab before it loads, so its row says "New Tab", not the site it is meant for,
+    /// until its own page reports a title or address.
+    public func openLinkedTab(url: String, opener: UUID, select shouldSelect: Bool, namesSite: Bool = true) -> UUID? {
         guard let openerTab = Self.allTabs(in: snapshot).first(where: { $0.id == opener }),
-              let created = createTab(url: url, origin: .link(openerTabID: opener), containerID: openerTab.containerID) else { return nil }
+              let created = createTab(
+                  url: url, title: namesSite ? "" : DisplayText.newTabTitle, origin: .link(openerTabID: opener), containerID: openerTab.containerID
+              ) else { return nil }
         if shouldSelect { select(created.id) }
         return created.id
     }
 
-    private func createTab(url: String, origin: NewTabOrigin, containerID: UUID?) -> Tab? {
+    private func createTab(url: String, title: String = "", origin: NewTabOrigin, containerID: UUID?) -> Tab? {
         perform {
             try store.openTab(
-                url: url, title: "", workspaceID: snapshot.workspace.id, origin: origin,
+                url: url, title: title, workspaceID: snapshot.workspace.id, origin: origin,
                 containerID: containerID, edge: try store.setting(SettingKeys.newTabEdge)
             )
         }

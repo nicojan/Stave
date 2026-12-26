@@ -50,11 +50,11 @@ extension AppDelegate {
         let target: (LivePage, NSWindow, PageMenuState)?
         if let keyPrivate {
             target = keyPrivate.shownPage.map { page in
-                (page, keyPrivate.window, PageMenuState.from(status: Self.summary(of: page), sheetOpen: keyPrivate.window.attachedSheet != nil))
+                (page, keyPrivate.window, PageMenuState.from(status: Self.summary(of: page, host: keyPrivate.pageHost), sheetOpen: keyPrivate.window.attachedSheet != nil))
             }
         } else if let controller = keyController {
             target = controller.shownPage.map { page in
-                (page, controller.window, PageMenuState.from(status: Self.summary(of: page), sheetOpen: isBusy(controller), historyShown: controller.model.isShowingHistory))
+                (page, controller.window, PageMenuState.from(status: Self.summary(of: page, host: controller.pageHost), sheetOpen: isBusy(controller), historyShown: controller.model.isShowingHistory))
             }
         } else {
             target = nil

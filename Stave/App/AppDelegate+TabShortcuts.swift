@@ -36,7 +36,7 @@ extension AppDelegate {
     func pinSelectedTab() {
         guard keyPrivate == nil, let controller = keyController, let page = controller.shownPage else { return }
         let rule = PageMenuState.from(
-            status: Self.summary(of: page, section: controller.model.selectedSection), sheetOpen: isBusy(controller),
+            status: Self.summary(of: page, host: controller.pageHost, section: controller.model.selectedSection), sheetOpen: isBusy(controller),
             historyShown: controller.model.isShowingHistory
         )
         guard rule.canPinSelected else { return }
