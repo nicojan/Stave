@@ -130,14 +130,16 @@ public struct ArchivedTab: Codable, FetchableRecord, PersistableRecord, Sendable
     public var faviconURL: String?
     public var interactionState: Data?
     public var containerID: UUID?
+    /// How many regular tabs stood above this one in its workspace when the user closed it; nil for anything else.
+    public var closedPosition: Int?
     public var closedAt: Date
     public var modifiedAt: Date
 
-    public init(id: UUID = UUID(), profileID: UUID, workspaceID: UUID? = nil, pinnedURL: String? = nil, pinnedTitle: String? = nil, pinnedFaviconURL: String? = nil, url: String, title: String, faviconURL: String? = nil, interactionState: Data? = nil, containerID: UUID? = nil, closedAt: Date = Date(), modifiedAt: Date = Date()) {
+    public init(id: UUID = UUID(), profileID: UUID, workspaceID: UUID? = nil, pinnedURL: String? = nil, pinnedTitle: String? = nil, pinnedFaviconURL: String? = nil, url: String, title: String, faviconURL: String? = nil, interactionState: Data? = nil, containerID: UUID? = nil, closedPosition: Int? = nil, closedAt: Date = Date(), modifiedAt: Date = Date()) {
         self.id = id; self.profileID = profileID; self.workspaceID = workspaceID
         self.pinnedURL = pinnedURL; self.pinnedTitle = pinnedTitle; self.pinnedFaviconURL = pinnedFaviconURL; self.url = url
         self.title = title; self.faviconURL = faviconURL; self.interactionState = interactionState
-        self.containerID = containerID; self.closedAt = closedAt; self.modifiedAt = modifiedAt
+        self.containerID = containerID; self.closedPosition = closedPosition; self.closedAt = closedAt; self.modifiedAt = modifiedAt
     }
 }
 

@@ -349,6 +349,37 @@ struct TabShortcutModelTests {
         #expect(try world.store.archivedTabs(profileID: world.profile.id).map(\.url) == [elsewhere.url])
     }
 
+    /// As in Safari and Chrome, a reopened tab goes back where it stood, also when several were closed and the list changed meanwhile. The
+    /// archive's own Restore still puts a tab at the top.
+    @Test func reopenedTabGoesBackWhereItStood() throws {
+        let world = try makeWorld()
+        for name in ["a", "b", "c", "d"] { _ = try world.tab(name) }
+        let model = try world.window()
+        let order = model.snapshot.regular.map(\.url)
+        #expect(order.count == 4)
+        for index in [1, 1] { // the second and the third, one after the other
+            model.close(model.snapshot.regular[index].id)
+            world.clock.advance(by: 60)
+        }
+        #expect(model.snapshot.regular.map(\.url) == [order[0], order[3]])
+        model.reopenLastClosed()
+        #expect(model.snapshot.regular.map(\.url) == [order[0], order[2], order[3]])
+        model.reopenLastClosed()
+        #expect(model.snapshot.regular.map(\.url) == order)
+
+        // The last tab, reopened into a shorter list, goes to its end.
+        model.close(model.snapshot.regular[3].id)
+        for _ in 0..<2 { _ = try world.store.closeTab(model.snapshot.regular[0].id); model.reload() }
+        let row = try #require(try world.store.archivedTabs(profileID: world.profile.id).first { $0.url == order[3] })
+        _ = try world.store.restoreArchivedTab(row.id, workspaceID: world.home.id, atClosedPosition: true)
+        #expect(try world.store.regularTabs(workspaceID: world.home.id).map(\.url) == [order[2], order[3]])
+        let first = try #require(try world.store.archivedTabs(profileID: world.profile.id).first { $0.url == order[1] })
+        #expect(first.closedPosition == 0)
+        model.reload()
+        model.restoreArchived(first.id)
+        #expect(model.snapshot.regular.first?.url == order[1])
+    }
+
     /// The lifecycle hears about the reopened tab before it is selected, so the page the window makes for it is user-opened.
     @Test func reopenedTabOpenedByUserBeforeSelection() throws {
         let world = try makeWorld()

@@ -83,16 +83,18 @@ extension OrganizationStore {
                   let slot = try Slot.fetchOne(db, key: tab.slotID) else { throw StoreError.notFound }
             guard slot.section == .regular else { return .unloaded }
             let stamp = now()
-            return .archived(try archiveRegularTab(tab: tab, slot: slot, closedAt: stamp, modifiedAt: stamp, in: db))
+            let position = try slot.workspaceID.flatMap { try regularSlots(workspaceID: $0, in: db).firstIndex { $0.id == slot.id } }
+            return .archived(try archiveRegularTab(tab: tab, slot: slot, position: position, closedAt: stamp, modifiedAt: stamp, in: db))
         }
     }
 
     /// The one archive step for a regular tab, shared by `closeTab` and `archiveIdleTabs`: the archive row is inserted and the slot deleted
     /// (the tab row goes with it, ON DELETE CASCADE). `modifiedAt` equals `closedAt` for a tab the user closed; an idle archive passes the
     /// tab's own last-modified time, which is how `ArchivedTab.wasAutoArchived` tells the two apart.
-    func archiveRegularTab(tab: Tab, slot: Slot, closedAt: Date, modifiedAt: Date, in db: Database) throws -> UUID {
+    func archiveRegularTab(tab: Tab, slot: Slot, position: Int? = nil, closedAt: Date, modifiedAt: Date, in db: Database) throws -> UUID {
         var archived = makeArchivedTab(slot: slot, tab: tab, closedAt: closedAt)
         archived.modifiedAt = modifiedAt
+        archived.closedPosition = position
         try archived.insert(db)
         _ = try slot.delete(db)
         return archived.id
@@ -108,8 +110,9 @@ extension OrganizationStore {
         }
     }
 
-    /// Moves the archived tab back into the workspace at the top (the `.commandBar` rule), keeping its container and interaction state.
-    public func restoreArchivedTab(_ id: UUID, workspaceID: UUID) throws -> Tab {
+    /// Moves the archived tab back into the workspace, keeping its container and interaction state: at the top (the `.commandBar` rule), or
+    /// with `atClosedPosition` (⇧⌘T, as in Safari and Chrome) where it stood when it was closed there. A position past the end is the end.
+    public func restoreArchivedTab(_ id: UUID, workspaceID: UUID, atClosedPosition: Bool = false) throws -> Tab {
         try database.writer.write { db in
             guard let archived = try ArchivedTab.fetchOne(db, key: id),
                   let workspace = try Workspace.fetchOne(db, key: workspaceID) else { throw StoreError.notFound }
@@ -120,10 +123,11 @@ extension OrganizationStore {
                container.profileID != workspace.profileID { throw StoreError.crossProfileMove }
             // Restoring makes a regular tab, which has no pinned page: a drifted row's pinned page is archived first, so it is never lost.
             try archivePinnedPage(of: archived, closedAt: now(), in: db)
+            let position = atClosedPosition && archived.workspaceID == workspaceID ? archived.closedPosition : nil
             let tab = try insertRegularTab(
                 url: archived.url, title: archived.title, workspace: workspace, origin: .commandBar,
                 containerID: archived.containerID, edge: .top,
-                faviconURL: archived.faviconURL, interactionState: archived.interactionState, in: db
+                faviconURL: archived.faviconURL, interactionState: archived.interactionState, position: position, in: db
             )
             _ = try archived.delete(db)
             return tab
@@ -211,6 +215,18 @@ extension OrganizationStore {
         )
     }
 
+    /// The sort index that puts a new regular slot below the first `position` ones.
+    private func regularIndex(workspaceID: UUID, position: Int, in db: Database) throws -> Double {
+        try uncrowdedIndex(
+            siblings: { try regularSlots(workspaceID: workspaceID, in: db).map(Child.slot) },
+            propose: { siblings in
+                let above = min(max(position, 0), siblings.count)
+                return index(after: above == 0 ? nil : above - 1, among: siblings.map(\.sortIndex))
+            },
+            in: db
+        )
+    }
+
     func regularSlots(workspaceID: UUID, in db: Database) throws -> [Slot] {
         try Slot
             .filter(Column("workspaceID") == workspaceID && Column("section") == SlotSection.regular.rawValue)
@@ -220,9 +236,10 @@ extension OrganizationStore {
 
     private func insertRegularTab(
         url: String, title: String, workspace: Workspace, origin: NewTabOrigin,
-        containerID: UUID?, edge: NewTabEdge, faviconURL: String?, interactionState: Data?, in db: Database
+        containerID: UUID?, edge: NewTabEdge, faviconURL: String?, interactionState: Data?, position: Int? = nil, in db: Database
     ) throws -> Tab {
-        let index = try regularIndex(workspaceID: workspace.id, origin: origin, edge: edge, in: db)
+        let index = try position.map { try regularIndex(workspaceID: workspace.id, position: $0, in: db) }
+            ?? regularIndex(workspaceID: workspace.id, origin: origin, edge: edge, in: db)
         let stamp = now()
         let slot = Slot(
             profileID: workspace.profileID, workspaceID: workspace.id, section: .regular,

@@ -611,9 +611,9 @@ public final class BrowserWindowModel: CommandBarWindow {
     /// Restores into this workspace and selects the tab.
     public func restoreArchived(_ id: UUID) { restoreArchived(id, openedByUser: false) }
 
-    /// `openedByUser`: the page host hears it (before the selection makes the page), as ⇧⌘T needs.
+    /// `openedByUser`: ⇧⌘T. The tab goes back where it stood, and the page host hears it (before the selection makes the page).
     func restoreArchived(_ id: UUID, openedByUser: Bool) {
-        guard let tab = perform({ try store.restoreArchivedTab(id, workspaceID: snapshot.workspace.id) }) else { return }
+        guard let tab = perform({ try store.restoreArchivedTab(id, workspaceID: snapshot.workspace.id, atClosedPosition: openedByUser) }) else { return }
         if openedByUser { pages?.tabOpenedByUser(tab.id) }
         select(tab.id)
     }

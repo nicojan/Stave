@@ -25,7 +25,7 @@ struct PathsAndDatabaseTests {
             #expect(tables.contains(name), "missing table \(name)")
         }
         #expect(database.schemaVersion == StaveDatabase.makeMigrator().migrations.count)
-        #expect(StaveDatabase.makeMigrator().migrations.last == "v7")
+        #expect(StaveDatabase.makeMigrator().migrations.last == "v8")
     }
 
     /// Every slot shape the schema must refuse, inserted directly (bypassing the store), each hitting a CHECK constraint.

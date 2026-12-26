@@ -98,7 +98,13 @@ public final class StaveDatabase: Sendable {
         migrator.registerMigration("v5", migrate: createHistoryVisitTable)
         migrator.registerMigration("v6", migrate: createSiteValueTable)
         migrator.registerMigration("v7", migrate: createDownloadRecordTable)
+        migrator.registerMigration("v8", migrate: addClosedPosition)
         return migrator
+    }
+
+    /// Where a closed regular tab stood in its workspace, so ⇧⌘T puts it back there. Null for rows from before, and for any other kind.
+    private static func addClosedPosition(_ db: Database) throws {
+        try db.alter(table: "archivedTab") { t in t.add(column: "closedPosition", .integer) }
     }
 
     /// The kept downloads list, per profile (decision 33). `filePath` is the finished file; the row never owns it.
