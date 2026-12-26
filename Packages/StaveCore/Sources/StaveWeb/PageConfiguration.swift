@@ -18,7 +18,7 @@ public enum PageConfiguration {
     static let fileLinkScript = """
     (() => { if (location.protocol !== 'file:') return; window.addEventListener('click', (e) => {
       if (!e.isTrusted || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.altKey) return;
-      const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
+      const a = e.composedPath().find((n) => n instanceof Element && n.matches('a[href], area[href]'));
       if (!a || a.hasAttribute('download') || a.protocol !== 'file:') return;
       const t = (a.getAttribute('target') || '').toLowerCase();
       if (t && t !== '_self' && t !== '_top' && t !== '_parent') return;

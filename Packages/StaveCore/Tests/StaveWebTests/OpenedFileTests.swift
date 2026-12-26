@@ -289,6 +289,23 @@ struct OpenedFileTests {
         #expect(page.webView.url?.lastPathComponent == "a.html")
     }
 
+    /// A link in a web component's open shadow tree, or an image map's area, is a link too: clicked outside the grant it shows the panel.
+    @Test(arguments: [
+        "<div id=h style='position:fixed;inset:0'></div><script>h.attachShadow({mode:'open'}).innerHTML='<a href=\"../outside/x.html\" style=\"position:fixed;inset:0\">link</a>'</script>",
+        "<img usemap='#m' width=400 height=300 style='position:fixed;inset:0' src='data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA='><map name=m><area shape=rect coords='0,0,400,300' href='../outside/x.html'></map>"
+    ])
+    func clickedShadowOrAreaLinkOutsideTheGrantShowsTheRefusedPanel(body: String) async throws {
+        let root = try makeLinkSite(href: "b.html")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try "<!doctype html><title>Invented page</title>\(body)".write(to: root.appendingPathComponent("site/a.html"), atomically: true, encoding: .utf8)
+        let host = makeHost()
+        let (page, window) = try await openInWindow(root, host: host)
+        defer { close(page, window, host: host) }
+        try await click(page, in: window)
+        #expect(try await waitUntil(seconds: 5) { page.status.failure != nil })
+        #expect(page.status.failure == .refused(url: OpenedFile.resolved(root).appendingPathComponent("outside/x.html").absoluteString))
+    }
+
     /// The click report never gets in the way of a link inside the grant: a real click on it opens it in place, with no panel.
     @Test func clickedLinkInsideTheGrantStillOpens() async throws {
         let root = try makeLinkSite(href: "b.html")
