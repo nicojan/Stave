@@ -24,7 +24,8 @@ struct CommandBarView: View {
                 if bar.isChoosingEngine { enginePicker } else { results }
             }
             .frame(width: Self.width)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+            // Opaque: over a white page in dark mode a material turns mid-grey, and the icons and second labels all but vanish.
+            .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color(nsColor: .separatorColor)))
             .shadow(color: .black.opacity(0.25), radius: 18, y: 8)
             .padding(.top, 80)
