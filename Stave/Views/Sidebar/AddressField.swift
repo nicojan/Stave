@@ -26,17 +26,17 @@ struct AddressField: View {
 
     private var field: some View {
         Button(action: open) {
-            HStack(spacing: 6) {
-                // The mark takes the magnifier's place, so the host keeps its room in a narrow sidebar. The button's label says it too.
+            Group {
                 if AddressFieldText.isNotSecure(for: tab) {
-                    Text(AddressFieldText.notSecure).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                    // The words when the whole host fits beside them, else a warning sign: the host matters more than the words.
+                    ViewThatFits(in: .horizontal) {
+                        line { Text(AddressFieldText.notSecure).foregroundStyle(.secondary).lineLimit(1) }
+                        line { Image(systemName: "exclamationmark.triangle").foregroundStyle(.secondary) }
+                    }
+                    .help(AddressFieldText.notSecure)
                 } else {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                    line { Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true) }
                 }
-                Text(AddressFieldText.text(for: tab))
-                    .lineLimit(1).truncationMode(.middle)
-                    .foregroundStyle(AddressFieldText.isPlaceholder(for: tab) ? .secondary : .primary)
-                Spacer(minLength: 0)
             }
             .padding(.horizontal, 10).padding(.vertical, 7)
             .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
@@ -45,6 +45,17 @@ struct AddressField: View {
         .buttonStyle(.plain)
         .accessibilityLabel(AddressFieldText.accessibilityLabel(for: tab))
         .accessibilityHint(AddressFieldText.hint)
+    }
+
+    /// The mark, then the host. The button's own label says both.
+    private func line(@ViewBuilder mark: () -> some View) -> some View {
+        HStack(spacing: 6) {
+            mark()
+            Text(AddressFieldText.text(for: tab))
+                .lineLimit(1).truncationMode(.middle)
+                .foregroundStyle(AddressFieldText.isPlaceholder(for: tab) ? .secondary : .primary)
+            Spacer(minLength: 0)
+        }
     }
 
     private func siteButton(_ access: SitePanelAccess) -> some View {
