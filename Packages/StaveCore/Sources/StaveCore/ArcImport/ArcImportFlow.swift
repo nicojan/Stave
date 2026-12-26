@@ -28,6 +28,8 @@ public final class ArcImportFlow {
     @ObservationIgnored private let readLastImport: @Sendable (OrganizationStore) throws -> Date?
     /// True when the import history couldn't be read, so "no earlier import" is unknown and nothing is imported.
     @ObservationIgnored private var historyUnreadable = false
+    /// True when `previousImport` is a stand-in for a date that couldn't be read back after an import: it is read again before the next one.
+    @ObservationIgnored private var previousImportIsStandIn = false
 
     public convenience init(store: OrganizationStore, revision: StoreRevision, source: Source) {
         self.init(store: store, revision: revision, source: source, readLastImport: { try $0.lastImport(source: .arc) })
@@ -79,6 +81,10 @@ public final class ArcImportFlow {
     /// Reads the history (again, if it was unreadable). When it still can't be read, fails safe: no import.
     private func historyIsKnown() -> Bool {
         if historyUnreadable { refreshHistory() }
+        if previousImportIsStandIn, let date = try? readLastImport(store) {
+            previousImport = date
+            previousImportIsStandIn = false
+        }
         if historyUnreadable { phase = .failed(ArcImportCopy.historyUnreadable) }
         return !historyUnreadable
     }
@@ -87,6 +93,7 @@ public final class ArcImportFlow {
         do {
             previousImport = try readLastImport(store)
             historyUnreadable = false
+            previousImportIsStandIn = false
         } catch {
             historyUnreadable = true
         }
@@ -117,8 +124,10 @@ public final class ArcImportFlow {
         }.value
         switch outcome {
         case .success(let report):
-            // A record was just written, so there is an import date: if the re-read fails, use this moment.
-            previousImport = (try? readLastImport(store)) ?? store.now()
+            // A record was just written, so there is an import date: if the re-read fails, this moment stands in for it.
+            let date = try? readLastImport(store)
+            previousImport = date ?? store.now()
+            previousImportIsStandIn = date == nil
             revision.bump()
             phase = .finished(ArcImportSummary(report: report))
         case .failure(let error):

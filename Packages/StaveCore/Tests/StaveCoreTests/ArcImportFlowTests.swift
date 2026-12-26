@@ -227,6 +227,30 @@ struct ArcImportFlowTests {
         #expect(flow.phase == .confirmRepeat(previous: previous))
     }
 
+    /// The date kept when the re-read after an import failed is only a stand-in: once the history can be read, the confirmed import uses the
+    /// real one instead of being refused as "imported while this was open".
+    @Test func confirmedRepeatAfterAFailedReReadImports() async throws {
+        let clock = TestClock()
+        let (store, _, _) = try makeTempStore(now: clock.now)
+        let broken = FailSwitch(false)
+        let flow = ArcImportFlow(store: store, revision: StoreRevision(), source: .arcOnThisMac(home: try makeHome()), readLastImport: {
+            if broken.value {
+                clock.advance(by: 60)
+                throw ReadFailure()
+            }
+            return try $0.lastImport(source: .arc)
+        })
+        broken.value = true
+        // The first read, at init, worked; the one after the import fails, a minute after the import's own date.
+        await flow.start()
+        guard case .finished = flow.phase else { Issue.record("phase was \(flow.phase)"); return }
+        await flow.start()
+        guard case .confirmRepeat = flow.phase else { Issue.record("phase was \(flow.phase)"); return }
+        broken.value = false
+        await flow.confirmRepeat()
+        guard case .finished = flow.phase else { Issue.record("phase was \(flow.phase)"); return }
+    }
+
     @Test func historyCopy() {
         #expect(ArcImportCopy.historyUnreadable == "Stave couldn't check whether you've imported from Arc before, so it didn't import.")
     }
