@@ -28,7 +28,12 @@ extension AppDelegate {
         )
         privateControllers = privateControllers + [controller]
         controller.show()
-        controller.openCommandBar(.newTab)
+        // On a later turn: a new window gives the keyboard to its first view (the empty tab list) after it is shown, and would take it from
+        // the bar, so typing, Return and Escape would do nothing.
+        Task { @MainActor [weak controller] in
+            guard let controller, !controller.isClosed, controller.window.attachedSheet == nil else { return }
+            controller.openCommandBar(.newTab)
+        }
         refreshWorkspaceMenu()
     }
 

@@ -33,7 +33,13 @@ struct CommandBarView: View {
             .accessibilityElement(children: .contain)
             .accessibilityAddTraits(.isModal)
         }
-        .onAppear { Task { fieldFocused = true } }
+        // For each bar, not only the first: ⌘L while a bar is open replaces it in place. Off first, because the flag can still read true
+        // while something else holds the keyboard.
+        .task(id: ObjectIdentifier(bar)) {
+            fieldFocused = false
+            await Task.yield()
+            fieldFocused = true
+        }
         .onExitCommand(perform: close)
     }
 
