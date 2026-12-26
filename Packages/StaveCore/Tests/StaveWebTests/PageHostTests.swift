@@ -432,6 +432,32 @@ struct PageHostTests {
         host.close(quiet.tabID)
     }
 
+    /// The page script names a picture, not an SVG: the smallest of 64 pixels or more, else the largest, else the touch icon, else the default.
+    @Test(arguments: [
+        ("<link rel=icon type='image/svg+xml' href='/i.svg'><link rel='alternate icon' href='/i.png'>", "/i.png"),
+        ("<link rel=icon sizes=16x16 href='/16.png'><link rel=icon sizes=192x192 href='/192.png'><link rel=icon sizes=96x96 href='/96.png'>", "/96.png"),
+        ("<link rel=icon sizes=16x16 href='/16.png'><link rel=icon sizes=32x32 href='/32.png'>", "/32.png"),
+        ("<link rel='shortcut icon' href='/a.ico'>", "/a.ico"),
+        ("<link rel=icon href='/i.svg?v=2'><link rel=apple-touch-icon href='/touch.png'>", "/touch.png"),
+        ("<link rel=icon href='data:image/svg+xml,x'>", "/favicon.ico"),
+        ("<link rel=icon media='(min-width: 99999px)' href='/tiny.png'><link rel=icon href='/b.png'>", "/b.png"),
+        ("", "/favicon.ico")
+    ])
+    func theReportedIconIsAPicture(head: String, path: String) async throws {
+        let host = makeHost()
+        var reported: [String] = []
+        host.onFavicon = { reported.append($0) }
+        let page = profilePage(host, profile: UUID())
+        page.webView.loadSimulatedRequest(URLRequest(url: try #require(URL(string: "https://example.com/p/"))), responseHTML: "<title>Icons</title>\(head)")
+        #expect(try await waitUntil { !reported.isEmpty })
+        #expect(reported == ["https://example.com\(path)"])
+        host.close(page.tabID)
+        let quiet = host.page(for: request(url: ""), writer: writer)
+        #expect(try await commit(quiet, "https://example.com/"))
+        #expect(reported.count == 1, "a private page's icon is not passed on")
+        host.close(quiet.tabID)
+    }
+
     /// Only http and https commits are visits: a local `about:blank` document is not.
     @Test func blankDocumentIsNoVisit() async throws {
         let host = makeHost()

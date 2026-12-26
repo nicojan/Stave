@@ -135,6 +135,43 @@ struct FaviconLoaderTests {
         #expect(await after.value != nil)
     }
 
+    /// A saved icon is fetched again on a visit once it is a week old, and rows are told only when the picture changed. A failed refresh keeps the
+    /// old icon and isn't tried again at once.
+    @Test func anOldIconIsRefreshedOnAVisit() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("StaveTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let host = "refresh.example.com"
+        let url = "https://\(host)/favicon.png"
+        FaviconStub.set(host, .body(FaviconFixtures.png(width: 48, height: 48)))
+        let loader = loader(folder)
+        var date = Date()
+        loader.now = { date }
+        await loader.refreshIfOld(url) // nothing saved: nothing to refresh, and no request
+        #expect(FaviconStub.requests(to: host).isEmpty)
+        #expect(await loader.load(url) != nil)
+        await loader.refreshIfOld(url)
+        #expect(FaviconStub.requests(to: host).count == 1, "a new icon is not fetched again")
+
+        date += FaviconLoader.refreshAge + 60
+        await loader.refreshIfOld(url)
+        #expect(FaviconStub.requests(to: host).count == 2)
+        #expect(loader.updates.count == 0, "the same picture changes nothing")
+
+        let before = try #require(loader.image(for: url))
+        FaviconStub.set(host, .body(Data("not an image".utf8)))
+        await loader.refreshIfOld(url)
+        await loader.refreshIfOld(url)
+        #expect(FaviconStub.requests(to: host).count == 3)
+        #expect(loader.image(for: url) === before)
+
+        date += FaviconLoader.retryInterval
+        FaviconStub.set(host, .body(FaviconFixtures.png(width: 96, height: 24)))
+        await loader.refreshIfOld(url)
+        #expect(loader.updates.count == 1)
+        #expect(loader.image(for: url) !== before)
+        #expect(try cacheFiles(in: folder).count == 1)
+    }
+
     /// Clear History empties the cache in memory and on disk, leaves files that aren't the cache's own, and a fetch still running then
     /// doesn't put its icon back on disk.
     @Test func removingAllIconsEmptiesTheCache() async throws {

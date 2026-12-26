@@ -6,9 +6,20 @@ import WebKit
 public enum PageConfiguration {
     public static let faviconWorld = WKContentWorld.world(name: "StaveFavicon")
     public static let faviconHandlerName = "staveFavicon"
-    static let faviconScript = """
-    (() => { const l = document.querySelector('link[rel~="icon"]'); window.webkit.messageHandlers.staveFavicon.postMessage(l ? l.href : new URL('/favicon.ico', location.href).href); })();
-    """
+    /// Reports the page's icon. Stave decodes pictures only, never SVG (outside data, decoded inside the app), so an SVG icon is passed over for
+    /// a picture the page also names: the smallest of at least 64 pixels, else the largest; else its touch icon; else `/favicon.ico`.
+    static let faviconScript = #"""
+    (() => {
+      const links = [...document.querySelectorAll('link[rel~="icon" i]')].filter((l) => l.href && (!l.media || matchMedia(l.media).matches));
+      const isPicture = (l) => /^https?:/.test(l.href) && l.type !== 'image/svg+xml' && !/\.svg$/i.test(new URL(l.href).pathname);
+      const size = (l) => Math.max(0, ...(l.getAttribute('sizes') || '').split(/\s+/).map((s) => parseInt(s) || 0));
+      const pictures = links.filter(isPicture).sort((a, b) => size(a) - size(b));
+      const largest = pictures.length ? size(pictures[pictures.length - 1]) : 0;
+      let icon = pictures.find((l) => size(l) >= 64) || pictures.find((l) => size(l) === largest);
+      if (!icon && links.length) icon = [...document.querySelectorAll('link[rel~="apple-touch-icon" i]')].find(isPicture);
+      window.webkit.messageHandlers.staveFavicon.postMessage(icon ? icon.href : new URL('/favicon.ico', location.href).href);
+    })();
+    """#
     /// WebKit drops a main-frame navigation to a `file:` URL outside the web process's read access before it asks the navigation delegate,
     /// so the policy never sees a click on such a link (decision 6, by-hand gap in Task 5). This isolated-world script reports the user's own
     /// plain click on a `file:` link in an opened file's page: trusted, left button, no ⌘/⌃/⌥, not cancelled by the page, opening in place.

@@ -2,8 +2,15 @@ import AppKit
 import CryptoKit
 import Foundation
 import ImageIO
+import Observation
 import StaveCore
 import UniformTypeIdentifiers
+
+/// Counts the icons replaced by a newer picture at the same address, so rows showing the old one read it again.
+@MainActor @Observable
+public final class IconUpdates {
+    public fileprivate(set) var count = 0
+}
 
 /// Fetches the favicon a page reported, without cookies, and keeps a scaled copy (plan 5 decision 10, Review Focus 5).
 ///
@@ -49,6 +56,9 @@ public final class FaviconLoader: SiteIconRemoving {
     /// Rows ask again when its count changes, so an icon missed while the Mac was offline comes back by itself.
     public let network: NetworkReturns
     nonisolated static let retryInterval: TimeInterval = 600
+    /// A saved icon older than this is fetched again when its site is visited.
+    nonisolated static let refreshAge: TimeInterval = 7 * 86_400
+    public let updates = IconUpdates()
     /// The clock, a seam for tests.
     var now: () -> Date = Date.init
     /// How many times the icons were removed: a fetch that began before a removal leaves no file behind.
@@ -143,6 +153,41 @@ public final class FaviconLoader: SiteIconRemoving {
     public func prune() {
         guard let cacheFolder else { return }
         Self.prune(folder: cacheFolder, keeping: maxFiles)
+    }
+
+    /// The site of a saved icon was just visited: an icon saved more than `refreshAge` ago is fetched again, and replaced when the picture is
+    /// another one. Never called for a tab that isn't loaded, so no site is contacted that the user didn't visit. A failure keeps the old icon,
+    /// and counts as one, so it isn't tried on every visit.
+    public func refreshIfOld(_ faviconURL: String) async {
+        guard let cacheFolder, let key = Self.key(for: faviconURL), let url = URL(string: faviconURL), inFlight[key] == nil else { return }
+        let file = cacheFolder.appendingPathComponent(key + ".png")
+        guard let saved = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.creationDate] as? Date,
+              abs(now().timeIntervalSince(saved)) >= Self.refreshAge else { return }
+        if let last = failed[key], abs(now().timeIntervalSince(last.at)) < Self.retryInterval { return }
+        let old = await Self.readCached(file)
+        let clears = clearCount
+        guard inFlight[key] == nil else { return }
+        let networkCount = network.count
+        let task = Task { () -> NSImage? in
+            defer { inFlight[key] = nil }
+            guard let body = await Self.fetch(url, session: session, maxBytes: maxBytes, timeout: timeout),
+                  let png = await decode(body), let image = Self.image(png) else {
+                failed[key] = (now(), networkCount)
+                return nil
+            }
+            failed[key] = nil
+            guard clears == clearCount else { return image }
+            // Written also when the picture is the same: the file's new date starts the next period.
+            try? FileManager.default.removeItem(at: file)
+            await Self.store(png, at: file, in: cacheFolder, keeping: maxFiles)
+            if clears != clearCount { try? FileManager.default.removeItem(at: file) }
+            guard png != old else { return image }
+            keep(image, key: key)
+            updates.count += 1
+            return image
+        }
+        inFlight[key] = (task, networkCount)
+        _ = await task.value
     }
 
     /// Clear History, all of it: forgets every icon, in memory and on disk. Only the cache's own files go. Every file is tried; the first

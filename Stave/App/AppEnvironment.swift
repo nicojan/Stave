@@ -123,7 +123,9 @@ final class AppEnvironment {
         // Lists that compile after pages were made are attached to them, taking effect from each page's next load.
         blocker.onReady = { [weak host] in host?.reattachRuleLists() }
         blocker.start()
-        self.favicons = FaviconLoader(cacheFolder: FaviconLoader.cacheFolder(dataDirectory: dataDirectory))
+        let favicons = FaviconLoader(cacheFolder: FaviconLoader.cacheFolder(dataDirectory: dataDirectory))
+        self.favicons = favicons
+        host.onFavicon = { [weak favicons] href in Task { await favicons?.refreshIfOld(href) } }
         let backups = DatabaseBackups(
             database: database,
             folder: dataDirectory.appendingPathComponent(BackupPolicy.folderName, isDirectory: true),

@@ -30,6 +30,8 @@ public final class PageHost {
     @ObservationIgnored let siteSettings: SiteSettingsSource
     @ObservationIgnored private let applicationName: String
     @ObservationIgnored private let now: () -> Date
+    /// A page of a profile reported its icon: the moment to look for a newer one, since the site was contacted anyway.
+    @ObservationIgnored public var onFavicon: (@MainActor (String) -> Void)?
     @ObservationIgnored private lazy var faviconRelay = FaviconRelay(host: self)
     @ObservationIgnored private lazy var fileLinkRelay = FileLinkRelay(host: self)
     /// In memory only (decision 16), at most `snapshotLimit`, least recently taken dropped first (`snapshotOrder`, oldest first).
@@ -627,6 +629,8 @@ public final class PageHost {
     func receivedFavicon(_ href: String, from webView: WKWebView?) {
         guard let webView, let page = pages.values.first(where: { $0.webView === webView }) else { return }
         page.record(.favicon(href))
+        // A private page's icon stays with its window.
+        if page.siteSettingsProfileID != nil { onFavicon?(href) }
     }
 
     /// The user's plain click on a `file:` link in an opened file's page (`PageConfiguration.fileLinkScript`). Outside the tab's grant, WebKit
