@@ -72,13 +72,13 @@ final class PopupWindowController: NSObject, NSWindowDelegate {
     }
 
     private func updateTitle() {
-        window.title = PopupFrame.title(pageTitle: page.status.title, url: page.status.url)
+        window.title = PopupFrame.title(pageTitle: page.status.title, url: page.status.shownURL)
     }
 
     private func observeTitle() {
         withObservationTracking {
             _ = page.status.title
-            _ = page.status.url
+            _ = page.status.shownURL
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, !self.isClosed else { return }

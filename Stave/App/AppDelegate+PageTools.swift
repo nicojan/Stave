@@ -12,7 +12,7 @@ extension AppDelegate {
     /// File ▸ Print… (⌘P): the print panel as a sheet on the page's window, the job named after the page.
     func printPage() {
         pageToolCommand(\PageMenuState.canPrint) { page, window in
-            let title = PageMenuText.printJobTitle(title: page.status.title, url: page.status.url)
+            let title = PageMenuText.printJobTitle(title: page.status.title, url: page.status.shownURL)
             PageTools.print(page.webView, title: title).runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
         }
     }

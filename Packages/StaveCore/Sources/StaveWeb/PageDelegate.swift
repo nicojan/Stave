@@ -543,7 +543,7 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
         guard let events, let asked = page, !asked.isClosed else { return }
         let commits = asked.commitCount
         // The sheet names the frame that clicked when it is known, else the top page; a typed address is the user's own, so none is named.
-        let asking = typed ? nil : askingHost.flatMap { SiteHost.normalized($0) } ?? SiteHost.normalized(asked.status.url)
+        let asking = typed ? nil : askingHost.flatMap { SiteHost.normalized($0) } ?? SiteHost.normalized(asked.status.shownURL)
         let confirmed = await events.confirmExternalApp(tabID: tabID, host: asking, url: url, appName: Self.appName(app))
         // The tab may have closed, or its page been replaced or navigated, while the question waited or was up.
         guard !asked.isClosed, host.existingPage(tabID) === asked, asked.commitCount == commits else { return }
@@ -589,7 +589,7 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
             host.releaseDestination(destination)
             return nil
         }
-        let pageURL = page?.webView.url ?? page.flatMap { URL(string: $0.status.url) }
+        let pageURL = page.flatMap { URL(string: $0.status.shownURL) }
         let downloadURL = Self.quarantineSource(download.originalRequest?.url ?? response.url, pageURL: pageURL)
         let source = QuarantineSource(download: downloadURL, page: pageURL)
         let rowID = events.downloads.begin(owner: owner, filename: destination.lastPathComponent, sourceHost: downloadURL?.host)
@@ -621,7 +621,7 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
         guard let events else { return false }
         downloadQuestionUp = true
         let epoch = questionEpoch
-        let answer = await events.confirmDownload(tabID: tabID, host: page.flatMap { SiteHost.normalized($0.status.url) })
+        let answer = await events.confirmDownload(tabID: tabID, host: page.flatMap { SiteHost.normalized($0.status.shownURL) })
         // Only a real Don't Allow sticks: a question that couldn't be asked is asked again.
         if answer == .declined { declinedUntouchedDownload = true }
         guard epoch == questionEpoch else { return answer == .allowed }
@@ -640,7 +640,7 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
             endQuestion(with: .refused)
             return false
         }
-        let answer = await events.confirmSeveralDownloads(tabID: tabID, host: page.flatMap { SiteHost.normalized($0.status.url) })
+        let answer = await events.confirmSeveralDownloads(tabID: tabID, host: page.flatMap { SiteHost.normalized($0.status.shownURL) })
         // A dropped question refuses this download but is no answer: the gate records only the user's.
         if answer != .unasked { downloadGate.answer(allow: answer == .allowed, navigation: navigation) }
         if epoch == questionEpoch { endQuestion(with: answer == .allowed ? .allowed : .refused) }

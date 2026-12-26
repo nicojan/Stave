@@ -78,7 +78,7 @@ extension PageHost {
     /// would make their requests and `navigator.userAgent` disagree; they take it on their next navigation. With no own page (a change made in Settings) nothing is touched.
     func applyUserAgent(in scope: SiteScope, site: String, ownTab: UUID? = nil) {
         guard let ownTab, let page = pages[ownTab], !page.isClosed, page.siteScope == scope, page.panelSiteKey == site else { return }
-        let wanted = userAgentString(in: scope, url: page.status.url)
+        let wanted = userAgentString(in: scope, url: page.status.shownURL)
         guard page.customUserAgent != wanted else { return }
         page.setUserAgent(wanted)
         page.webView.reload()

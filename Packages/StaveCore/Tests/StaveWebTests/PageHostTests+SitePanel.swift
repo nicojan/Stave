@@ -105,7 +105,7 @@ extension WebKitTests.PageHostTests {
         host.close(page.tabID)
     }
 
-    /// The panel's site is the address the page shows (`status.url`), the same field the menu and the button read.
+    /// The panel's site is the address the page shows (`status.shownURL`), the same field the menu and the button read.
     @Test func panelSiteFollowsTheShownAddress() async throws {
         let (host, _) = panelHost()
         let page = profilePage(host, profile: UUID())
@@ -117,14 +117,14 @@ extension WebKitTests.PageHostTests {
         host.close(page.tabID)
     }
 
-    /// R1-H2: the panel's host and the pages a change applies to both come from the address the page shows (`status.url`), even when the
+    /// R1-H2: the panel's host and the pages a change applies to both come from the address the page shows (`status.shownURL`), even when the
     /// web view's own document differs (a crashed or refused-restore page). Here the web view holds example.com, the page shows example.org.
     @Test func panelAppliesToThePagesItShows() async throws {
         let (host, _) = panelHost()
         let profile = UUID()
         let page = profilePage(host, profile: profile)
         #expect(try await commit(page, "https://example.com/a"))
-        page.status.url = "https://example.org/shown"
+        page.status.committedURL = "https://example.org/shown"
         #expect(page.siteKey == "example.com")
         let model = try #require(host.sitePanelModel(for: page.tabID))
         #expect(model.host == "example.org")

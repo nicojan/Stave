@@ -27,7 +27,7 @@ struct BrowserWindowView: View {
     var body: some View {
         CompactContainer(
             isCompact: model.isCompact, sidebarWidth: sidebarWidth, presenter: presenter,
-            sidebar: { SidebarView(model: model, presenter: presenter, openCommandBar: { presenter.openCommandBar($0, for: model) }, liveURL: liveURL, committedURL: committedURL, makeSitePanel: sitePanel, downloads: downloads) },
+            sidebar: { SidebarView(model: model, presenter: presenter, openCommandBar: { presenter.openCommandBar($0, for: model) }, liveURL: liveURL, makeSitePanel: sitePanel, downloads: downloads) },
             divider: { divider },
             content: { PageArea(model: model, pageHost: pageHost, state: pageViewState, actions: pageActions) }
         )
@@ -63,16 +63,10 @@ struct BrowserWindowView: View {
         )
     }
 
-    /// The address the selected tab's page shows right now, when this window shows the page.
+    /// The address of the page on screen, when this window shows the page: never the one a pending load would bring.
     private func liveURL(_ tabID: UUID) -> String? {
         guard model.placement == .here else { return nil }
-        return pageHost.existingPage(tabID)?.status.url
-    }
-
-    /// The address of the document on screen, when this window shows the page and one has committed.
-    private func committedURL(_ tabID: UUID) -> String? {
-        guard model.placement == .here else { return nil }
-        return pageHost.existingPage(tabID)?.status.committedURL
+        return pageHost.existingPage(tabID)?.status.shownURL
     }
 
     /// The bar's layer. The fade animates this layer only, never the window's content.

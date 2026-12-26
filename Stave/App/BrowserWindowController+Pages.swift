@@ -148,7 +148,7 @@ extension BrowserWindowController: PageLifecycle {
 
     /// The shown page's site and whether blocking is on for it; nil with no page or a page with no web site.
     var pageSite: PageSite? {
-        guard let page = shownPage, let host = SiteHost.normalized(page.status.url) else { return nil }
+        guard let page = shownPage, let host = SiteHost.normalized(page.status.shownURL) else { return nil }
         return PageSite(host: host, blockingOn: page.isContentBlockingOn)
     }
 

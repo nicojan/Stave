@@ -14,6 +14,8 @@ public struct PageStatus: Equatable, Sendable {
     /// The address of the document on screen; nil before the first commit. What names the page to the user reads this, so a page can't show
     /// another site's name by starting a load that never finishes.
     public var committedURL: String?
+    /// The address of the page the user sees: the document on screen, else (nothing committed yet) the one being loaded.
+    public var shownURL: String { committedURL ?? url }
     public var title: String
     public var failure: PageFailure?
 
@@ -47,7 +49,7 @@ public struct PageMenuFields: Equatable, Sendable {
     }
 
     init(_ status: PageStatus) {
-        self.init(isLoading: status.isLoading, canGoBack: status.canGoBack, canGoForward: status.canGoForward, url: status.url, hasFailure: status.failure != nil)
+        self.init(isLoading: status.isLoading, canGoBack: status.canGoBack, canGoForward: status.canGoForward, url: status.shownURL, hasFailure: status.failure != nil)
     }
 }
 
@@ -289,9 +291,9 @@ public final class LivePage {
         SiteHost.normalized(lastCommittedURL ?? status.url)
     }
 
-    /// The site the per-site panel is for: the host of the address the page shows (`status.url`, the field the View menu and the address
+    /// The site the per-site panel is for: the host of the address the page shows (`status.shownURL`, the field the View menu and the address
     /// field's site button read), so the panel, the button and the menu item always agree. Nil with no web site.
-    var panelSiteKey: String? { SitePanelSite.host(forPageURL: status.url) }
+    var panelSiteKey: String? { SitePanelSite.host(forPageURL: status.shownURL) }
 
     /// The web content process ended. Shown as crashed; nothing is written until a new load commits.
     func processTerminated() {

@@ -395,7 +395,7 @@ public final class PageHost {
     public func setContentBlocking(_ on: Bool, for tabID: UUID) {
         guard let page = pages[tabID] else { return }
         // A profile's choice is stored; a private session's is kept in memory, so the next page of the site in that session follows it.
-        if let host = SiteHost.normalized(page.status.url) {
+        if let host = SiteHost.normalized(page.status.shownURL) {
             setRemembered(on ? nil : .deny, in: page.siteScope, host: host, key: .contentBlocking)
         }
         page.isContentBlockingOn = on

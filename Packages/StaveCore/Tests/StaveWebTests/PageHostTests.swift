@@ -777,6 +777,20 @@ struct PageHostTests {
         page.webView.evaluateJavaScript("location.href = '\(server.url("/hang"))'", completionHandler: nil)
         #expect(try await waitUntil { page.status.url.hasSuffix("/hang") })
         #expect(page.status.committedURL == "http://example.com/a")
+        // Everything that names or changes the site follows the page on screen too: the panel, the menus and the questions.
+        #expect(page.panelSiteKey == "example.com")
+        #expect(page.menuFields.url == "http://example.com/a")
+        let events = FakeEvents()
+        let apps = FakeExternalApps()
+        apps.app = URL(fileURLWithPath: "/System/Applications/Mail.app")
+        host.externalApps = apps.seam
+        host.events = events
+        let delegate = try #require(page.webView.navigationDelegate as? PageDelegate)
+        await delegate.openExternally("mailto:a@example.org", typed: false)
+        #expect(events.externalAskers.map(\.host) == ["example.com"])
+        host.setContentBlocking(false, for: page.tabID)
+        #expect(settings.decision(profileID: page.siteSettingsProfileID!, host: "example.com", key: .contentBlocking) == .deny)
+        #expect(settings.decision(profileID: page.siteSettingsProfileID!, host: "127.0.0.1", key: .contentBlocking) == nil)
         host.close(page.tabID)
     }
 
