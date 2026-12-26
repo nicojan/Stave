@@ -46,6 +46,9 @@ struct AuthChallengeTests {
     }
 
     @Test func failureCountShowsRetryText() {
+        #expect(AuthText.detail(for: AuthChallenge(host: "example.org", realm: "test", previousFailureCount: 1, sendsInClear: true))
+            == "Your user name or password was wrong.\nYour password will be sent unencrypted.\n“test”")
+        #expect(AuthText.detail(for: AuthChallenge(host: "proxy.example.net", isProxy: true, sendsInClear: true)) == "Your password may be sent unencrypted.")
         let retry = AuthText.detail(for: AuthChallenge(host: "example.org", realm: "test", previousFailureCount: 1))
         #expect(retry == "Your user name or password was wrong.\n“test”")
         #expect(AuthText.detail(for: AuthChallenge(host: "example.org", previousFailureCount: 2)) == "Your user name or password was wrong.")

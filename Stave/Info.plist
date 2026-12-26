@@ -36,6 +36,12 @@
             </array>
         </dict>
     </array>
+    <!-- Web pages may use plain http, as in every browser; Stave's own requests still need https. -->
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsArbitraryLoadsInWebContent</key>
+        <true/>
+    </dict>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.productivity</string>
     <key>NSCameraUsageDescription</key>

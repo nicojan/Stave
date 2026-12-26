@@ -42,12 +42,15 @@ public struct AuthChallenge: Equatable, Sendable {
     public let realm: String?
     public let isProxy: Bool
     public let previousFailureCount: Int
+    /// The password itself would travel unprotected (`sendsInClear(method:receivesSecurely:isProxy:)`).
+    public let sendsInClear: Bool
 
-    public init(host: String, realm: String? = nil, isProxy: Bool = false, previousFailureCount: Int = 0) {
+    public init(host: String, realm: String? = nil, isProxy: Bool = false, previousFailureCount: Int = 0, sendsInClear: Bool = false) {
         self.host = host
         self.realm = realm
         self.isProxy = isProxy
         self.previousFailureCount = previousFailureCount
+        self.sendsInClear = sendsInClear
     }
 
     /// The site this challenge's server belongs to, as `HostText` keys a host (no port, no `www.`, no brackets): what a failed navigation to
@@ -74,6 +77,14 @@ public struct AuthChallenge: Equatable, Sendable {
         return "\(name):\(port)"
     }
 
+    /// Whether the password itself would be readable on the way. Only Basic (and the default method, which is Basic) sends it; Digest and NTLM
+    /// send a value made from it. `receivesSecurely` is `URLProtectionSpace.receivesCredentialSecurely`, which calls a proxy for `https`
+    /// secure although the hop to the proxy is normally plain, so a proxy always counts.
+    public static func sendsInClear(method: String, receivesSecurely: Bool, isProxy: Bool) -> Bool {
+        guard method == NSURLAuthenticationMethodHTTPBasic || method == NSURLAuthenticationMethodDefault else { return false }
+        return isProxy || !receivesSecurely
+    }
+
     public static func handling(method: String) -> AuthHandling {
         switch method {
         case NSURLAuthenticationMethodHTTPBasic, NSURLAuthenticationMethodHTTPDigest, NSURLAuthenticationMethodNTLM, NSURLAuthenticationMethodDefault: .ask
@@ -88,6 +99,9 @@ public enum AuthText {
     public static let realmLimit = 200
     public static let realmScalarLimit = 400
     public static let retry = "Your user name or password was wrong."
+    public static let inClear = "Your password will be sent unencrypted."
+    /// A proxy's connection may be encrypted; Stave can't tell.
+    public static let maybeInClear = "Your password may be sent unencrypted."
     public static let userNameLabel = "User Name"
     public static let passwordLabel = "Password"
     public static let signInButton = "Sign In"
@@ -97,10 +111,12 @@ public enum AuthText {
         challenge.isProxy ? "The proxy \(challenge.host) wants you to sign in" : "\(challenge.host) wants you to sign in"
     }
 
-    /// After a failed try, the retry line; then the realm in quotes (`cleanRealm`). Empty when there is neither.
+    /// After a failed try, the retry line; the warning when the password would be sent in the clear; then the realm in quotes
+    /// (`cleanRealm`). Empty when there is none of them.
     public static func detail(for challenge: AuthChallenge) -> String {
         var lines: [String] = []
         if challenge.previousFailureCount > 0 { lines.append(retry) }
+        if challenge.sendsInClear { lines.append(challenge.isProxy ? maybeInClear : inClear) }
         if let realm = cleanRealm(challenge.realm), !realm.isEmpty { lines.append("“\(realm)”") }
         return lines.joined(separator: "\n")
     }

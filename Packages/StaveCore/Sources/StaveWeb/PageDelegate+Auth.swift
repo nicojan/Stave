@@ -28,7 +28,10 @@ extension PageDelegate {
             host: AuthChallenge.hostLabel(host: space.host, port: space.port, scheme: space.protocol),
             realm: space.realm,
             isProxy: space.isProxy(),
-            previousFailureCount: challenge.previousFailureCount
+            previousFailureCount: challenge.previousFailureCount,
+            sendsInClear: AuthChallenge.sendsInClear(
+                method: space.authenticationMethod, receivesSecurely: space.receivesCredentialSecurely, isProxy: space.isProxy()
+            )
         )
         let key = AuthSpace(host: asking.host, scheme: space.protocol, realm: space.realm, method: space.authenticationMethod, isProxy: asking.isProxy)
         let commits = page.commitCount

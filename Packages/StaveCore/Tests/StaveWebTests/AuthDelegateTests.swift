@@ -61,6 +61,38 @@ extension WebKitTests.PageDelegateTests {
         host.close(page.tabID)
     }
 
+    /// Basic over plain `http` sends the password in the clear, and the sheet says so; over `https` it doesn't.
+    @Test func aSignInOverHTTPSaysThePasswordIsUnencrypted() async throws {
+        let (host, page, delegate) = try authPage(top: "http://example.com/")
+        _ = await delegate.webView(page.webView, respondTo: challenge(host: "example.com", port: 80, scheme: "http"))
+        _ = await delegate.webView(page.webView, respondTo: challenge(host: "example.com"))
+        #expect(events.authQuestions.map(\.challenge.sendsInClear) == [true, false])
+        host.close(page.tabID)
+    }
+
+    /// Only a method that sends the password itself is called unencrypted, from what macOS says about real protection spaces.
+    @Test func onlyAPasswordSentInTheClearIsCalledUnencrypted() {
+        func inClear(_ space: URLProtectionSpace) -> Bool {
+            AuthChallenge.sendsInClear(method: space.authenticationMethod, receivesSecurely: space.receivesCredentialSecurely, isProxy: space.isProxy())
+        }
+        func server(_ scheme: String, _ method: String) -> URLProtectionSpace {
+            URLProtectionSpace(host: "example.com", port: 0, protocol: scheme, realm: "test", authenticationMethod: method)
+        }
+        func proxy(_ type: String, _ method: String) -> URLProtectionSpace {
+            URLProtectionSpace(proxyHost: "proxy.example.com", port: 8080, type: type, realm: "test", authenticationMethod: method)
+        }
+        for method in [NSURLAuthenticationMethodHTTPBasic, NSURLAuthenticationMethodDefault] {
+            #expect(inClear(server("http", method)))
+            #expect(!inClear(server("https", method)))
+            #expect(inClear(proxy(NSURLProtectionSpaceHTTPProxy, method)))
+            #expect(inClear(proxy(NSURLProtectionSpaceHTTPSProxy, method)))
+        }
+        for method in [NSURLAuthenticationMethodHTTPDigest, NSURLAuthenticationMethodNTLM] {
+            #expect(!inClear(server("http", method)))
+            #expect(!inClear(proxy(NSURLProtectionSpaceHTTPProxy, method)))
+        }
+    }
+
     /// `www.` doesn't make the top site a stranger.
     @Test func wwwOfTheTopSiteAsks() async throws {
         let (host, page, delegate) = try authPage()
