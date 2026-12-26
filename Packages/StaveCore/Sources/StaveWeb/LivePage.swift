@@ -9,16 +9,21 @@ public struct PageStatus: Equatable, Sendable {
     public var progress: Double
     public var canGoBack: Bool
     public var canGoForward: Bool
+    /// The address WebKit reports: during a load, already the destination's.
     public var url: String
+    /// The address of the document on screen; nil before the first commit. What names the page to the user reads this, so a page can't show
+    /// another site's name by starting a load that never finishes.
+    public var committedURL: String?
     public var title: String
     public var failure: PageFailure?
 
-    public init(isLoading: Bool = false, progress: Double = 0, canGoBack: Bool = false, canGoForward: Bool = false, url: String = "", title: String = "", failure: PageFailure? = nil) {
+    public init(isLoading: Bool = false, progress: Double = 0, canGoBack: Bool = false, canGoForward: Bool = false, url: String = "", committedURL: String? = nil, title: String = "", failure: PageFailure? = nil) {
         self.isLoading = isLoading
         self.progress = progress
         self.canGoBack = canGoBack
         self.canGoForward = canGoForward
         self.url = url
+        self.committedURL = committedURL
         self.title = title
         self.failure = failure
     }
@@ -122,7 +127,9 @@ public final class LivePage {
     /// The site whose content-blocking setting the page's rule lists follow (ruling R6).
     @ObservationIgnored var blockingHost: String?
     /// The last URL written as committed; a URL change with nothing loading is a same-document one.
-    @ObservationIgnored private(set) var lastCommittedURL: String?
+    @ObservationIgnored private(set) var lastCommittedURL: String? {
+        didSet { status.committedURL = lastCommittedURL }
+    }
     /// How many main-frame commits this page has seen: a new value is a new document (the app's dialog gate resets on it).
     @ObservationIgnored public private(set) var commitCount = 0
     @ObservationIgnored var isShown = false

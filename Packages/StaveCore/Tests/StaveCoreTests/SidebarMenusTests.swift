@@ -144,6 +144,19 @@ struct SidebarMenusTests {
 
     // MARK: - Address text
 
+    /// Plain `http` is marked, as in Safari and Chrome; `https`, other schemes and this Mac's own addresses are not.
+    @Test func plainHTTPIsMarkedNotSecure() {
+        func marked(_ url: String) -> Bool { AddressFieldText.isNotSecure(for: Tab(slotID: UUID(), url: url, title: "")) }
+        for url in ["http://example.com/", "HTTP://example.com:8080/a", "http://192.168.1.10/", "http://127.a.example.com/", "http://127.0.0.+1/", "http://app.localhost/", "http://localhost.example.com/", "http://user@example.com/"] {
+            #expect(marked(url), "\(url)")
+        }
+        for url in ["https://example.com/", "", "about:blank", "file:///tmp/a.html", "http://localhost:3000/", "http://127.0.0.1:8080/", "http://[::1]/"] {
+            #expect(!marked(url), "\(url)")
+        }
+        #expect(!AddressFieldText.isNotSecure(for: nil))
+        #expect(AddressFieldText.accessibilityLabel(for: Tab(slotID: UUID(), url: "http://example.com/", title: "")) == "Address, Not Secure, example.com")
+    }
+
     @Test func addressFieldText() {
         let tab = Tab(slotID: UUID(), url: "https://www.example.com/a/b", title: "T")
         #expect(AddressFieldText.text(for: tab) == "example.com")

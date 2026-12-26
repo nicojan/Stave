@@ -10,6 +10,7 @@ struct SidebarView: View {
     let openCommandBar: (CommandBarMode) -> Void
     /// The selected tab's live address, when its page is shown here; the address field follows it.
     let liveURL: (UUID) -> String?
+    let committedURL: (UUID) -> String?
     /// The per-site panel for the selected tab, given what closes it (the popover on the site button shows it).
     let makeSitePanel: (@escaping () -> Void) -> SitePanel
     /// The app's downloads; the bottom bar shows this profile's.
@@ -121,10 +122,11 @@ struct SidebarView: View {
         )
     }
 
-    /// The selected tab as the address field shows it: with the live page's address when there is one.
+    /// The selected tab as the address field shows it: with the address of the document on screen, never the one a pending load would bring,
+    /// else (nothing committed yet) the live page's address when there is one.
     private var addressTab: StaveCore.Tab? {
         guard let tab = model.selectedTab else { return nil }
-        guard let live = liveURL(tab.id), !live.isEmpty else { return tab }
+        guard let live = committedURL(tab.id) ?? liveURL(tab.id), !live.isEmpty else { return tab }
         var shown = tab
         shown.url = live
         return shown

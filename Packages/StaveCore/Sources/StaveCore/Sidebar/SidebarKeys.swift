@@ -42,9 +42,27 @@ public enum AddressFieldText {
     /// True when the field shows the placeholder, which the view draws in the secondary colour.
     public static func isPlaceholder(for tab: Tab?) -> Bool { text(for: tab) == placeholder }
 
+    /// The mark before the host of a plain `http` page, in Safari's and Chrome's words.
+    public static let notSecure = "Not Secure"
+
+    /// Whether the page came over plain `http`, so others on the network can read and change it. This Mac's own addresses are not marked, as
+    /// in Chrome and Firefox: nothing leaves the Mac. A name under `.localhost` is marked: macOS 15 may look it up on the network (WebKit bug
+    /// 160504).
+    public static func isNotSecure(for tab: Tab?) -> Bool {
+        guard let tab, URLScheme.scheme(of: tab.url) == "http", let host = HostText.host(of: tab.url) else { return false }
+        return !isThisMac(host)
+    }
+
+    private static func isThisMac(_ host: String) -> Bool {
+        if host == "localhost" || host == "[::1]" { return true }
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
+        return parts.count == 4 && parts[0] == "127" && parts.allSatisfy { $0.allSatisfy(\.isASCII) && $0.allSatisfy(\.isNumber) && UInt8($0) != nil }
+    }
+
     public static func accessibilityLabel(for tab: Tab?) -> String {
         guard let tab, !tab.url.isEmpty else { return "Address, empty" }
-        return "Address, \(DisplayText.address(for: tab.url))"
+        let host = DisplayText.address(for: tab.url)
+        return isNotSecure(for: tab) ? "Address, \(notSecure), \(host)" : "Address, \(host)"
     }
 }
 

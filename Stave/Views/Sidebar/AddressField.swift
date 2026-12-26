@@ -27,7 +27,12 @@ struct AddressField: View {
     private var field: some View {
         Button(action: open) {
             HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                // The mark takes the magnifier's place, so the host keeps its room in a narrow sidebar. The button's label says it too.
+                if AddressFieldText.isNotSecure(for: tab) {
+                    Text(AddressFieldText.notSecure).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                } else {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+                }
                 Text(AddressFieldText.text(for: tab))
                     .lineLimit(1).truncationMode(.middle)
                     .foregroundStyle(AddressFieldText.isPlaceholder(for: tab) ? .secondary : .primary)

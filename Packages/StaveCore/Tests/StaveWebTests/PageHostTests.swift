@@ -766,6 +766,20 @@ struct PageHostTests {
         host.close(page.tabID)
     }
 
+    /// While another site is still loading, the address the user is shown stays the page's on screen, though WebKit already reports the next.
+    @Test func theCommittedAddressStaysDuringALoad() async throws {
+        let server = try await LoopbackServer()
+        defer { server.stop() }
+        let host = makeHost()
+        let page = profilePage(host, profile: UUID())
+        #expect(page.status.committedURL == nil)
+        #expect(try await commit(page, "http://example.com/a"))
+        page.webView.evaluateJavaScript("location.href = '\(server.url("/hang"))'", completionHandler: nil)
+        #expect(try await waitUntil { page.status.url.hasSuffix("/hang") })
+        #expect(page.status.committedURL == "http://example.com/a")
+        host.close(page.tabID)
+    }
+
     /// A page with no web site (a blank tab, a local file) zooms but stores nothing.
     @Test func zoomWithoutAHostStoresNothing() async throws {
         let host = makeHost()
