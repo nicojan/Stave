@@ -630,7 +630,7 @@ public final class PageHost {
     /// drops the navigation without asking the delegate, so the policy's refused panel is shown from here; inside it, WebKit asks the
     /// delegate as usual and nothing happens here. A page with no grant gets nothing.
     func receivedFileLinkClick(_ href: String, from webView: WKWebView?) {
-        guard let webView, let page = pages.values.first(where: { $0.webView === webView }), !page.isClosed, let folder = page.grantedFolder,
+        guard let webView, let page = pages.values.first(where: { $0.webView === webView }), !page.isClosed, let folder = page.linkGrant,
               case .refuse(let failure?) = NavigationPolicy.decide(href, isMainFrame: true, source: .page(userGesture: true, grantedFolder: folder))
         else { return }
         page.status.failure = failure

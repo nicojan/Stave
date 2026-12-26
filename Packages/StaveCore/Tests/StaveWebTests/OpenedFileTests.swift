@@ -359,6 +359,31 @@ struct OpenedFileTests {
         #expect(page.status.failure == .loadFailed(host: "example.com", message: "Invented internal error"))
     }
 
+    /// A tab that went from an opened file to a web page keeps its grant for Back, but the web page's links can't use it.
+    @Test func aWebPageCannotUseTheTabsFileGrant() async throws {
+        let site = try makeSite()
+        defer { try? FileManager.default.removeItem(at: site) }
+        let host = makeHost()
+        let events = FakeEvents()
+        host.events = events
+        let page = host.page(for: request(), writer: writer)
+        defer { host.close(page.tabID) }
+        host.loadFile(site.appendingPathComponent("a.html"), in: page.tabID)
+        try #require(try await waitUntil { page.commitCount == 1 && !page.webView.isLoading })
+        let delegate = try #require(page.webView.navigationDelegate as? PageDelegate)
+        let sibling = OpenedFile.resolved(site).appendingPathComponent("c.html").absoluteString
+        #expect(delegate.decide(NavigationRequest(sibling)) == .allow)
+
+        let web = try #require(URL(string: "https://example.com/"))
+        page.webView.loadSimulatedRequest(URLRequest(url: web), responseHTML: "<!doctype html><title>Invented web page</title>")
+        try #require(try await waitUntil { page.commitCount == 2 && page.lastCommittedURL == web.absoluteString })
+        #expect(delegate.decide(NavigationRequest(sibling)) == .cancel)
+        #expect(delegate.decide(NavigationRequest(sibling, modifiers: .command)) == .cancel)
+        #expect(events.linkedFiles.isEmpty)
+        // Back to the file still works.
+        #expect(delegate.decide(NavigationRequest(sibling, type: .backForward)) == .allow)
+    }
+
     /// A web page (no grant) gets nothing from a new-tab file link, as before.
     @Test func newTabFileLinkFromAWebPageIsRefused() throws {
         let host = makeHost()

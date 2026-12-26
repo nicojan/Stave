@@ -136,6 +136,12 @@ public final class LivePage {
     /// The folder (or the file alone) this tab's opened file may read, set by `PageHost.loadFile`. In memory only, never stored: a user-clicked
     /// `file:` link inside it opens (decision 6).
     @ObservationIgnored public internal(set) var grantedFolder: String?
+    /// The grant as a clicked link may use it: only while the document on screen is itself a file. The grant stays on the tab for Back, but a
+    /// web page the tab moved on to can't open files with it. A web frame inside an opened file is WebKit's to refuse (it lets no web origin
+    /// link to a file).
+    var linkGrant: String? {
+        lastCommittedURL.flatMap(URLScheme.scheme(of:)) == "file" ? grantedFolder : nil
+    }
     /// The resolved path of the file `PageHost.loadFile` just started loading: its navigation is judged as `.openedFile`.
     @ObservationIgnored var pendingOpenedFile: String?
     /// The address of the visit this document recorded, and the title last written for it; nil when the document is no visit.
@@ -270,9 +276,10 @@ public final class LivePage {
         webView.customUserAgent.flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    /// The site key (`SiteHost.normalized`) of the document the web view holds, else of the address shown; nil with no web site.
+    /// The site key (`SiteHost.normalized`) of the document on screen, else (nothing committed yet) of the address shown; nil with no web
+    /// site. Never `webView.url`, which already names the destination while another site loads.
     var siteKey: String? {
-        SiteHost.normalized(webView.url?.absoluteString ?? status.url)
+        SiteHost.normalized(lastCommittedURL ?? status.url)
     }
 
     /// The site the per-site panel is for: the host of the address the page shows (`status.url`, the field the View menu and the address

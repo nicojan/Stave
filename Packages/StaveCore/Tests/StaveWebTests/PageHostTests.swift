@@ -750,6 +750,22 @@ struct PageHostTests {
         for page in [first, second, elsewhere] { host.close(page.tabID) }
     }
 
+    /// While another site is still loading, a zoom belongs to the page on screen, not to the site that may replace it.
+    @Test func zoomDuringALoadBelongsToThePageShown() async throws {
+        let server = try await LoopbackServer()
+        defer { server.stop() }
+        let host = makeHost()
+        let profile = UUID()
+        let page = profilePage(host, profile: profile)
+        #expect(try await commit(page, "https://example.com/a"))
+        host.loadTyped(server.url("/hang"), in: page.tabID)
+        #expect(try await waitUntil { page.webView.url?.host == "127.0.0.1" })
+        host.zoomIn(page.tabID)
+        #expect(settings.zoom(profileID: profile, host: "example.com") == 1.15)
+        #expect(settings.zoom(profileID: profile, host: "127.0.0.1") == nil)
+        host.close(page.tabID)
+    }
+
     /// A page with no web site (a blank tab, a local file) zooms but stores nothing.
     @Test func zoomWithoutAHostStoresNothing() async throws {
         let host = makeHost()

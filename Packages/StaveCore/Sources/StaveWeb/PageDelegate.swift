@@ -300,7 +300,7 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
             userGesture: Self.hasUserGesture(navigation.type),
             modifiers: navigation.type == .linkActivated ? navigation.modifiers : [],
             targetsNewWindow: targetsNewWindow,
-            grantedFolder: page.grantedFolder
+            grantedFolder: navigation.type == .linkActivated ? page.linkGrant : page.grantedFolder
         )
         switch decision {
         case .refuse(let failure):
@@ -348,7 +348,7 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
     /// inside the grant the new tab opens it through the opened-file path, as a same-tab click opens in place; outside it this tab shows the
     /// refused panel, as a same-tab click does. Nil for anything else (no grant, not a click, not `file:`, opens here), which the policy judges.
     private func decideNewTabFileLink(_ navigation: NavigationRequest, page: LivePage) -> WKNavigationActionPolicy? {
-        guard navigation.type == .linkActivated, let folder = page.grantedFolder, URLScheme.scheme(of: navigation.url) == "file" else { return nil }
+        guard navigation.type == .linkActivated, let folder = page.linkGrant, URLScheme.scheme(of: navigation.url) == "file" else { return nil }
         let modifiers = navigation.modifiers
         let disposition = LinkDisposition.decide(command: modifiers.contains(.command), shift: modifiers.contains(.shift), targetsNewWindow: navigation.targetsNewWindow)
         guard case .newTab(let select) = disposition else { return nil }
