@@ -150,7 +150,7 @@ private struct SiteItems: View {
     }
 }
 
-/// View ▸ Actual Size, Zoom In and Zoom Out, in Safari's order. ⌘= also zooms in: the table's hidden alternate (`installHiddenShortcuts`).
+/// View ▸ Actual Size, Zoom In and Zoom Out, in Safari's order. ⌘= also zooms in: the table's hidden alternate (`ShortcutKeyMonitor`).
 private struct ZoomItems: View {
     let delegate: AppDelegate
     private var state: AppMenuState { delegate.menuState }

@@ -2,13 +2,15 @@ import AppKit
 import SwiftUI
 import StaveCore
 
-/// Maps `StandardShortcuts` onto SwiftUI and AppKit. The menus attach keys only through `standardShortcut(_:)`, so the table stays the one
+/// Maps `StandardShortcuts` onto SwiftUI; `ShortcutKeyMonitor` reads AppKit's events against it. The menus attach keys only through `standardShortcut(_:)`, so the table stays the one
 /// place a key is assigned (decision 16).
 enum StandardShortcutKeys {
     static func keyEquivalent(_ key: String) -> KeyEquivalent? {
         switch key {
         case ShortcutKey.upArrow: .upArrow
         case ShortcutKey.downArrow: .downArrow
+        case ShortcutKey.leftArrow: .leftArrow
+        case ShortcutKey.rightArrow: .rightArrow
         case ShortcutKey.tab: .tab
         default: key.first.map { KeyEquivalent($0) }
         }
@@ -21,24 +23,6 @@ enum StandardShortcutKeys {
         if modifiers.contains(.option) { result.insert(.option) }
         if modifiers.contains(.control) { result.insert(.control) }
         return result
-    }
-
-    /// The modifiers of a key press, as the table writes them.
-    static func modifiers(of event: NSEvent) -> ShortcutModifiers {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        var result: ShortcutModifiers = []
-        if flags.contains(.command) { result.insert(.command) }
-        if flags.contains(.shift) { result.insert(.shift) }
-        if flags.contains(.option) { result.insert(.option) }
-        if flags.contains(.control) { result.insert(.control) }
-        return result
-    }
-
-    /// The hidden entry a key press matches. The key is read with the ⌘ map, as AppKit's menus do, so "Dvorak – QWERTY ⌘" reads ⌘] as "]"
-    /// (not Dvorak's key); that read also ignores Shift, so ⇧⌘] reads "]". Falls back to the unmodified read when AppKit has no ⌘ reading.
-    static func hiddenEntry(for event: NSEvent) -> ShortcutEntry? {
-        guard let key = event.characters(byApplyingModifiers: .command) ?? event.charactersIgnoringModifiers else { return nil }
-        return StandardShortcuts.hiddenEntry(key: key, modifiers: modifiers(of: event))
     }
 }
 

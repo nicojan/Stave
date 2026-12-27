@@ -11,6 +11,8 @@ struct PrivateWindowView: View {
     let downloads: DownloadList
     let sidebarWidth: Double
     let actions: PageAreaActions
+    /// Gives the selected tab's page the keyboard.
+    let focusSelectedPage: () -> Void
 
     @FocusState private var listFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -76,6 +78,11 @@ struct PrivateWindowView: View {
         List(selection: Binding(get: { model.selectedTabID }, set: { model.select($0) })) {
             ForEach(model.tabs) { tab in
                 row(tab).tag(tab.id)
+                    // A click goes to the page, keyboard included; arrow keys keep the list.
+                    .simultaneousGesture(TapGesture().onEnded {
+                        model.select(tab.id)
+                        focusSelectedPage()
+                    })
             }
         }
         .listStyle(.sidebar)

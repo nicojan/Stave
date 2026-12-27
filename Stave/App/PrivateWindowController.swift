@@ -59,6 +59,8 @@ final class PrivateWindowController: NSObject, NSWindowDelegate {
         configureWindow(near: parent)
         model.pages = self
         model.loadTyped = { [weak self] tabID, url in self?.loadTyped(url, in: tabID) ?? false }
+        presenter.pageHasKeyboard = { [weak self] in self?.window.firstResponder is WKWebView }
+        presenter.focusSelectedPage = { [weak self] in self?.focusSelectedPage() ?? false }
         observeModel()
     }
 
@@ -87,9 +89,10 @@ final class PrivateWindowController: NSObject, NSWindowDelegate {
             openAgain: { [weak self] in self?.openAgain() }, openDroppedFile: { [weak self] file in self?.openFile(file) },
             find: find
         )
+        let focusSelected: () -> Void = { [weak self] in self?.focusSelectedPage() }
         let hosting = NSHostingView(rootView: PrivateWindowView(
             model: model, presenter: presenter, pageHost: environment.pageHost, downloads: environment.downloads,
-            sidebarWidth: environment.sidebarWidth.width, actions: actions
+            sidebarWidth: environment.sidebarWidth.width, actions: actions, focusSelectedPage: focusSelected
         ).environment(\.favicons, favicons))
         hosting.sizingOptions = []
         window.contentView = hosting
@@ -188,6 +191,15 @@ final class PrivateWindowController: NSObject, NSWindowDelegate {
         }
         presenter.pageWillTakeFocus()
         focusPage(tabID)
+        return true
+    }
+
+    /// Gives the selected tab's page the keyboard (a clicked row, ⌘1–9, ⌃Tab, the bar closing); false when it has none.
+    @discardableResult
+    func focusSelectedPage() -> Bool {
+        showSelected()
+        guard let id = model.selectedTabID, pageHost.existingPage(id) != nil else { return false }
+        focusPage(id)
         return true
     }
 

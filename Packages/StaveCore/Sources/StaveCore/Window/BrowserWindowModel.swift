@@ -262,7 +262,15 @@ public final class BrowserWindowModel: CommandBarWindow {
     /// row only opens or closes, so the view stays.
     public func clickSidebarRow(_ item: SidebarItemID) {
         guard case .tab(let id) = item else { return }
+        selectForUse(id)
+    }
+
+    /// Selects a tab the user went to on purpose (a click, ⌘1–9, ⌃Tab, ⇧⌘T) and gives its page the keyboard, as every browser does. Without
+    /// that, a key meant for the page (⌘[ in Google Docs) would be Stave's. Arrow keys in the sidebar go through `select`, so the list keeps
+    /// the keyboard while the user walks along it.
+    func selectForUse(_ id: UUID) {
         select(id)
+        if selectedTabID == id { requestFocus(.page) }
     }
 
     /// Takes the selected tab's live page from the window that shows it.
@@ -439,6 +447,7 @@ public final class BrowserWindowModel: CommandBarWindow {
     public func closeSelectedTab() {
         guard let id = SidebarKeys.closeShortcutTarget(highlight: sidebarHighlight, selected: selectedTabID) else { return }
         close(id)
+        if selectedTabID != nil { requestFocus(.page) } // the next tab's page, as in every browser; ⌫ in the list leaves the list its keyboard
     }
 
     /// ⌫: closes the highlighted tab row; with a folder or nothing highlighted it does nothing.
@@ -663,8 +672,10 @@ public final class BrowserWindowModel: CommandBarWindow {
         case .search(let query): return search(query, mode: mode, target: target)
         case .tab(let found):
             if let target = found.workspaceID { switchWorkspace(to: target) }
-            select(found.tab.id)
-        case .archived(let archived): restoreArchived(archived.id)
+            selectForUse(found.tab.id)
+        case .archived(let archived):
+            restoreArchived(archived.id)
+            requestFocus(.page)
         case .workspace(let workspace): switchWorkspace(to: workspace.id)
         case .action(let action): return run(action)
         }
@@ -753,7 +764,7 @@ public final class BrowserWindowModel: CommandBarWindow {
         requestFocus(.page)
     }
 
-    private func requestFocus(_ target: WindowFocusTarget) {
+    func requestFocus(_ target: WindowFocusTarget) {
         focusSerial += 1
         focusRequest = WindowFocusRequest(target: target, serial: focusSerial)
     }

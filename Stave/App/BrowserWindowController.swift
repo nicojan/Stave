@@ -3,6 +3,7 @@ import Observation
 import SwiftUI
 import StaveCore
 import StaveWeb
+import WebKit
 
 /// Owns one browser `NSWindow` and its `BrowserWindowModel`. Hands every state change to `WindowSession`, which saves once, 0.5 s after the last change.
 /// It is the window's `PageLifecycle` and, through `PageEventsRouter`, its pages' `PageEvents` (see the `+Pages` and `+PageEvents` files).
@@ -66,6 +67,8 @@ final class BrowserWindowController: NSObject, NSWindowDelegate {
         sidebarPresenter.importFromArc = onImportFromArc
         sidebarPresenter.pageSite = { [weak self] in self?.pageSite }
         sidebarPresenter.setContentBlocking = { [weak self] on in self?.setContentBlocking(on) }
+        sidebarPresenter.pageHasKeyboard = { [weak self] in self?.window.firstResponder is WKWebView }
+        sidebarPresenter.focusSelectedPage = { [weak self] in self?.focusSelectedPage() ?? false }
         configureWindow()
         place(savedFrame: state.frame)
         window.title = windowTitle
@@ -242,10 +245,17 @@ final class BrowserWindowController: NSObject, NSWindowDelegate {
             window.makeFirstResponder(nil)
             pageViewState.historySearchFocus = request.serial
         case .page:
-            showSelected() // a newly selected tab's page may not be made yet; this is what `observePage` would do next anyway
-            guard let id = model.selectedTabID, model.placement == .here, environment.pageHost.existingPage(id) != nil else { return }
-            focusPage(id)
+            focusSelectedPage()
         }
+    }
+
+    /// False when the selected tab has no page here (a blank tab, no selection, the tab shown elsewhere).
+    @discardableResult
+    private func focusSelectedPage() -> Bool {
+        showSelected() // a newly selected tab's page may not be made yet; this is what `observePage` would do next anyway
+        guard let id = model.selectedTabID, model.placement == .here, environment.pageHost.existingPage(id) != nil else { return false }
+        focusPage(id)
+        return true
     }
 
     /// Hands the window's current state to the session and schedules the save. Also used before quit and at close.

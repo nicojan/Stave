@@ -1,6 +1,7 @@
 import AppKit
 import Observation
 import StaveCore
+import StaveWeb
 
 /// Opens the store, restores one window per saved `WindowState`, and saves the set as it changes and on quit. Menu commands call into it.
 /// Private windows are in `AppDelegate+Private.swift`, the menu bar's state in `AppDelegate+Menus.swift`; the members those files use are
@@ -20,8 +21,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var keyObservers: [NSObjectProtocol] = []
     /// The browser window that was key most recently; Settings' Websites picker starts on its profile (R2-L3).
     weak var lastKeyController: BrowserWindowController?
-    /// The table's hidden alternate keys, such as ⌘= for View ▸ Zoom In (⌘+), as in Safari (`installHiddenShortcuts`).
-    var alternateKeyMonitor: Any?
+    /// Decides between the page and Stave for every shortcut, and runs the table's hidden keys (`startShortcutMonitor`).
+    var shortcutMonitor: ShortcutKeyMonitor?
     private(set) var importCoordinator: ImportCoordinator?
     /// The pages' events go through this to their windows. Kept here: `PageHost` holds it weakly.
     private var pageEvents: PageEventsRouter?
@@ -296,7 +297,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// ⌘W: closes the selected tab when the key window is a browser window (or a sheet on one); otherwise closes the key window, as in any app.
     func closeSelectedTab() {
         if let keyPrivate {
-            if keyPrivate.window.attachedSheet == nil, let id = keyPrivate.model.selectedTabID { keyPrivate.model.close(id) }
+            if keyPrivate.window.attachedSheet == nil, let id = keyPrivate.model.selectedTabID {
+                keyPrivate.model.close(id)
+                keyPrivate.focusSelectedPage()
+            }
             return
         }
         guard let controller = keyController else { NSApp.keyWindow?.performClose(nil); return }

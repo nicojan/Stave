@@ -128,7 +128,7 @@ extension AppDelegate {
     }
 
     func observeKeyWindow() {
-        installHiddenShortcuts()
+        startShortcutMonitor()
         let center = NotificationCenter.default
         keyObservers = [
             NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification,

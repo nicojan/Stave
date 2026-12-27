@@ -48,6 +48,12 @@ final class SidebarPresenter {
     /// Set while the bar's row is running when the row sent an address into a page: the page takes the focus, not the list (decision 14).
     @ObservationIgnored private var pageTakesFocus = false
     func pageWillTakeFocus() { pageTakesFocus = true }
+    /// A page had the keyboard when the bar opened, so it gets it back when the bar closes (⌘L, then Escape, in a web app).
+    @ObservationIgnored private var pageHadKeyboard = false
+    /// Whether a page of the window has the keyboard. Set by the window controller.
+    @ObservationIgnored var pageHasKeyboard: () -> Bool = { false }
+    /// Gives the selected tab's page the keyboard; false when it has no page here. Set by the window controller.
+    @ObservationIgnored var focusSelectedPage: () -> Bool = { false }
     /// Opens a window like ⌘N. Set by the window controller.
     @ObservationIgnored var newWindow: () -> Void = {}
     /// Opens the Arc import like File ▸ Import from Arc…. Set by the window controller.
@@ -59,6 +65,7 @@ final class SidebarPresenter {
 
     /// Opens (or reopens in another mode) the command bar from the window's current state.
     func openCommandBar(_ mode: CommandBarMode, for model: BrowserWindowModel) {
+        noteKeyboard()
         commandBar = CommandBarModel(
             mode: mode, candidates: model.commandCandidates(pageSite: pageSite()), currentURL: model.selectedTab?.url,
             currentWorkspaceID: model.snapshot.workspace.id, searchEngine: model.searchEngine,
@@ -69,11 +76,17 @@ final class SidebarPresenter {
 
     /// Opens the private window's bar: only the typed row (an address or a search), nothing of the store (plan 3, decision 15).
     func openCommandBar(_ mode: CommandBarMode, for model: PrivateWindowModel) {
+        noteKeyboard()
         commandBar = CommandBarModel(
             mode: mode, candidates: model.commandCandidates, currentURL: model.selectedTab?.url,
             searchEngine: model.searchEngine, currentTabID: model.selectedTabID
         )
         returnsFocusToList = true
+    }
+
+    /// Reopening an open bar in another mode keeps what the first opening saw: by now the bar's own field has the keyboard.
+    private func noteKeyboard() {
+        if commandBar == nil { pageHadKeyboard = pageHasKeyboard() }
     }
 
     /// Shows the archive the way `ArchivePresentation` says for what asked: a mouse click toggles the popover, anything else opens the sheet.
@@ -117,7 +130,7 @@ final class SidebarPresenter {
 
     func closeCommandBar() {
         guard commandBar != nil else { return } // nothing open: a late close must not reset focus a panel-presenting close just gave up
-        returnsFocusToList = true
+        returnsFocusToList = !(pageHadKeyboard && focusSelectedPage())
         commandBar = nil
     }
 
@@ -125,13 +138,17 @@ final class SidebarPresenter {
     func activate(in model: CommandBarWindow) {
         guard let bar = commandBar else { return }
         pageTakesFocus = false
+        let goesToTab = switch bar.selectedResult {
+        case .tab, .archived: true
+        default: false
+        }
         let step = bar.activate(in: model)
         let toPage = pageTakesFocus
         pageTakesFocus = false
         switch step {
         case .stay: return
         case .close(let outcome):
-            returnsFocusToList = !Self.presentsPanel(outcome) && !toPage
+            returnsFocusToList = !Self.presentsPanel(outcome) && !toPage && !((pageHadKeyboard || goesToTab) && focusSelectedPage())
             commandBar = nil
             handle(outcome)
         }

@@ -3,14 +3,16 @@ import StaveCore
 import StaveWeb
 
 /// The tab commands of decision 16 on the key window: ⌘1–9 and ⌃Tab (question 17), ⇧⌘T, ⌘D (question 18) and ⌥⌘L, plus the hidden
-/// keys (⌘= for Zoom In, ⇧⌘] and ⇧⌘[ for the next and previous tab). Each obeys the sheet gate, as the menu items do.
+/// keys (⌘= for Zoom In, ⇧⌘] and ⇧⌘[ for the next and previous tab, ⌘← and ⌘→ for back and forward). Each obeys the sheet gate, as the menu items do.
 extension AppDelegate {
     /// ⌘1–⌘8 the nth tab in sidebar order, ⌘9 the last; in a private window, of its list. Returns whether it selected a tab, so the key
     /// monitor consumes the key only when it did something.
     @discardableResult
     func selectTab(number: Int) -> Bool {
         if let keyPrivate {
-            return keyPrivate.window.attachedSheet == nil && keyPrivate.model.selectTab(number: number)
+            guard keyPrivate.window.attachedSheet == nil, keyPrivate.model.selectTab(number: number) else { return false }
+            keyPrivate.focusSelectedPage()
+            return true
         }
         guard let controller = keyController, !keyWindowIsBusy(for: .selectTab) else { return false }
         return controller.model.selectTab(number: number)
@@ -19,7 +21,9 @@ extension AppDelegate {
     /// ⌃Tab (+1) and ⌃⇧Tab (-1), wrapping.
     func selectAdjacentTab(_ delta: Int) {
         if let keyPrivate {
-            if keyPrivate.window.attachedSheet == nil { keyPrivate.model.selectAdjacentTab(delta) }
+            guard keyPrivate.window.attachedSheet == nil else { return }
+            keyPrivate.model.selectAdjacentTab(delta)
+            keyPrivate.focusSelectedPage()
             return
         }
         guard let controller = keyController, !keyWindowIsBusy(for: .selectTab) else { return }
@@ -62,20 +66,25 @@ extension AppDelegate {
         if state.canShowDownloads { controller.sidebarPresenter.showDownloads.toggle() }
     }
 
-    /// The table's hidden entries (⌘=, ⇧⌘], ⇧⌘[ and ⌘1–9; a SwiftUI menu item takes one key, and no menu lists ⌘1–9) are caught before the
-    /// menus and sent to the same command. A key is consumed only when its gate is open and the command acts; otherwise it goes on as usual.
-    func installHiddenShortcuts() {
-        guard alternateKeyMonitor == nil else { return }
-        alternateKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, let entry = StandardShortcutKeys.hiddenEntry(for: event), self.runHidden(entry) else { return event }
-            return nil
-        }
+    /// Every key press goes through `ShortcutKeyMonitor` first. Keys no page may take (⌘T, ⌘W, ⌘Q…) run their menu item ahead of the page; the
+    /// table's hidden entries (⌘=, ⇧⌘], ⇧⌘[, ⌘←, ⌘→ and ⌘1–9, which no menu item shows) run here, after the page has declined them where the page
+    /// comes first. A key is consumed only when its gate is open and the command acts; otherwise it goes on as usual.
+    func startShortcutMonitor() {
+        guard shortcutMonitor == nil else { return }
+        let monitor = ShortcutKeyMonitor(
+            runMenuItem: { NSApp.mainMenu?.performKeyEquivalent(with: $0) ?? false },
+            runHidden: { [weak self] in self?.runHidden($0) ?? false }
+        )
+        monitor.start()
+        shortcutMonitor = monitor
     }
 
     private func runHidden(_ entry: ShortcutEntry) -> Bool {
         guard entry.isEnabled(busy: menuState.isBusy) else { return false }
         switch entry.command {
         case .zoomIn where menuState.pageMenu.canZoomIn: zoomIn()
+        case .back where menuState.pageMenu.canGoBack: goBack()
+        case .forward where menuState.pageMenu.canGoForward: goForward()
         case .nextTab where menuState.tabKeys.canSelectTab: selectAdjacentTab(1)
         case .previousTab where menuState.tabKeys.canSelectTab: selectAdjacentTab(-1)
         case .selectTab(let number): return selectTab(number: number)

@@ -14,14 +14,14 @@ extension BrowserWindowModel {
     @discardableResult
     public func selectTab(number: Int) -> Bool {
         guard let id = TabOrder.tab(number: number, in: tabsInSidebarOrder) else { return false }
-        select(id)
+        selectForUse(id)
         return true
     }
 
     /// ⌃Tab (+1) and ⌃⇧Tab (-1), also ⇧⌘] and ⇧⌘[: the next or previous tab in sidebar order, wrapping as Safari does.
     public func selectAdjacentTab(_ delta: Int) {
         guard let id = TabOrder.adjacent(to: selectedTabID, by: delta, in: tabsInSidebarOrder) else { return }
-        select(id)
+        selectForUse(id)
     }
 
     /// ⇧⌘T: restores the newest archived tab of this workspace that the user closed (by `closedAt`, then `rowid`, as the archive lists them;
@@ -31,6 +31,7 @@ extension BrowserWindowModel {
     public func reopenLastClosed() {
         guard let newest = archivedTabs().first(where: { $0.workspaceID == snapshot.workspace.id && !$0.wasAutoArchived }) else { return }
         restoreArchived(newest.id, openedByUser: true)
+        requestFocus(.page)
     }
 
     /// ⌘D: pins the selected regular tab at the end of its workspace's pinned tabs. A pinned tab or an Essential is left alone, so ⌘D never

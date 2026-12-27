@@ -141,10 +141,11 @@ struct HistoryFocusAndDataTests {
         #expect(model.focusRequest?.target == .page)
         #expect(model.selectedTabID == tab.id)
 
-        // Without the view, a click on the selected row changes nothing.
+        // Without the view, a click on the selected row gives its page the keyboard again and changes nothing else.
         let settled = model.focusRequest
         model.clickSidebarRow(.tab(tab.id))
-        #expect(model.focusRequest == settled)
+        #expect(model.focusRequest != settled)
+        #expect(model.focusRequest?.target == .page)
         #expect(model.selectedTabID == tab.id)
     }
 

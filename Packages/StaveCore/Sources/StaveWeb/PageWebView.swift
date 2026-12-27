@@ -91,6 +91,16 @@ public final class PageWebView: WKWebView {
         super.keyDown(with: event)
     }
 
+    /// ⌘. and Escape once the page has left them alone (WebKit turns both into this command, so View ▸ Stop never sees its ⌘. while a page has
+    /// the keyboard): they stop a loading page, as in every browser. With nothing loading the command goes on up as before.
+    override public func cancelOperation(_ sender: Any?) {
+        if isLoading {
+            stopLoading()
+        } else {
+            nextResponder?.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+        }
+    }
+
     @discardableResult override public func reload() -> WKNavigation? {
         onUserReload?()
         return super.reload()

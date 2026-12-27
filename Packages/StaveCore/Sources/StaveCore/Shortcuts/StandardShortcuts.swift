@@ -15,6 +15,8 @@ public struct ShortcutModifiers: OptionSet, Hashable, Sendable {
 public enum ShortcutKey {
     public static let upArrow = "↑"
     public static let downArrow = "↓"
+    public static let leftArrow = "←"
+    public static let rightArrow = "→"
     public static let tab = "⇥"
 }
 
@@ -36,7 +38,8 @@ public enum ShortcutCommand: Hashable, Sendable {
 }
 
 /// One key for one command. A command has at most one shown entry (the key its menu item displays) and may have hidden entries, which the
-/// app catches before the menus (a SwiftUI menu item takes one key): alternates of a shown key (⌘=, ⇧⌘], ⇧⌘[) and ⌘1–9, which no menu lists.
+/// app catches itself (a SwiftUI menu item takes one key): alternates of a shown key (⌘=, ⇧⌘], ⇧⌘[, ⌘←, ⌘→) and ⌘1–9, which no menu lists.
+/// Whether a page is offered a key first is the command's `precedence`; `ShortcutRouter` applies it.
 public struct ShortcutEntry: Equatable, Sendable {
     public let command: ShortcutCommand
     /// One character: a lowercase letter, a digit, punctuation, or a `ShortcutKey`.
@@ -46,6 +49,8 @@ public struct ShortcutEntry: Equatable, Sendable {
     /// The sheet gate the command obeys (`MenuCommandGate`); nil only for the app's own commands (Quit, Settings).
     public let gate: MenuCommand?
     public let isHidden: Bool
+    /// The key works only when a page has the keyboard and leaves it alone: ⌘← and ⌘→, which move the caret in any text field.
+    public let isPageOnly: Bool
 
     /// Whether the command may run now: the declared `gate` through `MenuCommandGate`. The menus (`standardShortcut`) and the key monitor both
     /// ask this, so the declaration is the guard. A command with no gate (Quit, Settings) is the app's and always runs.
@@ -53,8 +58,9 @@ public struct ShortcutEntry: Equatable, Sendable {
         gate.map { MenuCommandGate.isEnabled($0, busy: busy) } ?? true
     }
 
-    public init(_ command: ShortcutCommand, _ key: String, _ modifiers: ShortcutModifiers, menu: MenuName, gate: MenuCommand?, isHidden: Bool = false) {
+    public init(_ command: ShortcutCommand, _ key: String, _ modifiers: ShortcutModifiers, menu: MenuName, gate: MenuCommand?, isHidden: Bool = false, isPageOnly: Bool = false) {
         self.command = command; self.key = key; self.modifiers = modifiers; self.menu = menu; self.gate = gate; self.isHidden = isHidden
+        self.isPageOnly = isPageOnly
     }
 }
 
@@ -86,6 +92,9 @@ public enum StandardShortcuts {
         ShortcutEntry(.toggleCompactMode, "s", [.control, .command], menu: .view, gate: .toggleCompactMode),
         ShortcutEntry(.back, "[", .command, menu: .view, gate: .pageCommand),
         ShortcutEntry(.forward, "]", .command, menu: .view, gate: .pageCommand),
+        // Chrome and Firefox go back and forward with these too, once the page has no use for them.
+        ShortcutEntry(.back, ShortcutKey.leftArrow, .command, menu: .view, gate: .pageCommand, isHidden: true, isPageOnly: true),
+        ShortcutEntry(.forward, ShortcutKey.rightArrow, .command, menu: .view, gate: .pageCommand, isHidden: true, isPageOnly: true),
         ShortcutEntry(.reload, "r", .command, menu: .view, gate: .pageCommand),
         ShortcutEntry(.stop, ".", .command, menu: .view, gate: .pageCommand),
         ShortcutEntry(.actualSize, "0", .command, menu: .view, gate: .pageCommand),
@@ -134,6 +143,14 @@ public enum StandardShortcuts {
     /// The command a key runs, shown or alternate.
     public static func command(key: String, modifiers: ShortcutModifiers) -> ShortcutCommand? {
         all.first { $0.key == key && $0.modifiers == modifiers }?.command
+    }
+
+    /// The entry a key press matches, shown or hidden; `key` is read as for `hiddenEntry`. `digit` is the digit printed on the key pressed,
+    /// if any: a layout that needs Shift for digits (AZERTY) types something else with it, and ⌘1–9 must still work there, as in Chrome.
+    public static func entry(key: String, modifiers: ShortcutModifiers, digit: Int? = nil) -> ShortcutEntry? {
+        if let match = all.first(where: { $0.key == key && $0.modifiers == modifiers }) { return match }
+        guard let digit, modifiers == .command else { return nil }
+        return all.first { $0.command == .selectTab(digit) }
     }
 
     /// The hidden entry a key press matches. `key` is the key as the ⌘ map reads it (`characters(byApplyingModifiers: .command)`, which is
