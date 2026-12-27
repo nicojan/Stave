@@ -22,12 +22,22 @@ public enum PageTools {
     }
 
     /// The page's selected text for Use Selection for Find (⌘E); nil with nothing selected or when the page can't answer. Read in Stave's
-    /// own script world, so the page's scripts can't replace `getSelection`. The text is page content: `FindState` caps it.
+    /// own script world, so the page's scripts can't replace `getSelection`. The text is page content: it is cut in the page, so a whole book isn't
+    /// copied into Stave, and `FindState` caps it. Never a password: the find bar would show it.
     public static func selectedText(in webView: WKWebView) async -> String? {
-        let value = try? await webView.evaluateJavaScript("String(getSelection())", in: nil, contentWorld: .defaultClient)
+        let value = try? await webView.evaluateJavaScript(selectionScript, in: nil, contentWorld: .defaultClient)
         guard let text = value as? String, !text.isEmpty else { return nil }
         return text
     }
+
+    /// `getSelection()` also reads the focused field, a password too; the focus is followed into open shadow trees.
+    private static let selectionScript = """
+    (() => {
+      let focused = document.activeElement;
+      while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+      return focused?.type === 'password' ? '' : String(getSelection()).slice(0, 10000);
+    })()
+    """
 
     // MARK: Print (decision 13)
 

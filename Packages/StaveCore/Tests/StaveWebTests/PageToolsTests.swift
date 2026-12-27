@@ -52,6 +52,29 @@ struct PageToolsTests {
         #expect(await PageTools.selectedText(in: webView) == "alpha beta")
     }
 
+    /// Text selected in a password field never reaches the find bar, where it would be readable; a plain field's does.
+    @Test func selectedTextLeavesPasswordsAlone() async throws {
+        let delegate = LoadWaiter()
+        let loaded = try await loadedWebView(
+            "<!doctype html><title>Invented</title><input id=plain value='alpha'><input id=secret type=password value='hunter'>", delegate: delegate
+        )
+        let webView = try #require(loaded)
+        _ = try await webView.evaluateJavaScript("document.getElementById('plain').select(); 0")
+        #expect(await PageTools.selectedText(in: webView) == "alpha")
+        _ = try await webView.evaluateJavaScript("document.getElementById('secret').select(); 0")
+        #expect(await PageTools.selectedText(in: webView) == nil)
+    }
+
+    /// A whole book selected isn't copied out of the page: the find field keeps 1,000 characters.
+    @Test func selectedTextIsCappedInThePage() async throws {
+        let delegate = LoadWaiter()
+        let loaded = try await loadedWebView("<!doctype html><title>Invented</title><p id=p></p>", delegate: delegate)
+        let webView = try #require(loaded)
+        _ = try await webView.evaluateJavaScript("p.textContent = 'a'.repeat(200000); getSelection().selectAllChildren(p); 0")
+        let text = try #require(await PageTools.selectedText(in: webView))
+        #expect(text.count >= FindState.maxQueryLength && text.count <= 20_000)
+    }
+
     /// Decision 13: the print job is named after the page and prints what the web view shows. The operation is made, never run: no print job
     /// is ever sent from a test.
     @Test func printOperationNamesThePage() async throws {
