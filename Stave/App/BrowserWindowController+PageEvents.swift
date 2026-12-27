@@ -135,8 +135,9 @@ extension BrowserWindowController: PageEvents {
     /// As in Chrome, a tab closed from the sidebar is shown when its page asks, in the front window, so the question isn't left waiting.
     func showForLeaving(tabID: UUID) -> Bool {
         guard model.reveal(tabID, profileID: environment.pageHost.existingPage(tabID)?.siteSettingsProfileID) else { return false }
-        if window.isMiniaturized { window.deminiaturize(nil) }
-        window.makeKeyAndOrderFront(nil)
+        // A sheet of the window's own (a workspace being edited, first run) would keep the question from showing.
+        if window.attachedSheet != nil, !prompts.isAsking { sidebarPresenter.dismissAllSheets() }
+        window.bringToUser()
         return true
     }
 

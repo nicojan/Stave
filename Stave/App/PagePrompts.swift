@@ -59,6 +59,8 @@ final class PagePrompts: PageQuestionWindow {
     /// Whether this window shows the tab now: every question is asked only on the window showing its tab.
     private let shows: (UUID) -> Bool
     private var panels: [UUID: PagePanel] = [:]
+    /// A page's question is on this window now.
+    var isAsking: Bool { !panels.isEmpty }
     private var isClosed = false
     private let center: PageQuestionCenter
     private var sheetEndObserver: NSObjectProtocol?

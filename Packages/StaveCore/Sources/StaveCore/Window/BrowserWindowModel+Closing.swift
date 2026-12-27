@@ -43,6 +43,23 @@ extension BrowserWindowModel {
         return true
     }
 
+    /// Where the window is, to come back to after a question took it elsewhere.
+    public struct Place: Equatable, Sendable {
+        let profileID: UUID
+        let workspaceID: UUID
+        let tabID: UUID?
+    }
+
+    public var place: Place { Place(profileID: snapshot.profile.id, workspaceID: snapshot.workspace.id, tabID: selectedTabID) }
+
+    /// Back to `place`, as far as it still exists.
+    public func go(to place: Place) {
+        guard place != self.place else { return }
+        if profiles.contains(where: { $0.id == place.profileID }) { switchProfile(to: place.profileID) }
+        if workspaces.contains(where: { $0.id == place.workspaceID }) { switchWorkspace(to: place.workspaceID) }
+        if let tab = place.tabID, holds(tab) { select(tab, keepsKeyboard: true) }
+    }
+
     /// Whether the tab is one of the shown workspace's, or an Essential of the profile.
     public func holds(_ tabID: UUID) -> Bool { Self.allTabs(in: snapshot).contains { $0.id == tabID } }
 }

@@ -91,6 +91,7 @@ public final class PageHost {
     /// Seams for tests: asks WebKit to close a page (true: nothing to wait for), and how long it may take to answer.
     @ObservationIgnored var closeAsker: @MainActor (WKWebView) -> Bool = PageHost.tryClose
     @ObservationIgnored var closeLimit: Duration = .seconds(1)
+    @ObservationIgnored var endLimit: Duration = .seconds(3)
 
     public init(stores: WebDataStores, contentBlocker: ContentBlockerManager, siteSettings: SiteSettingsSource, applicationName: String, now: @escaping () -> Date = Date.init) {
         self.stores = stores

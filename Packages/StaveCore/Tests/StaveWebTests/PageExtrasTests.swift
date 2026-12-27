@@ -267,6 +267,22 @@ extension WebKitTests.PageDelegateTests {
         #expect(await typed)
     }
 
+    /// A hidden page stopped at its `alert()` still gets to ask about its unsaved work when Stave quits.
+    @Test func aPageBehindAnAlertIsStillAsked() async throws {
+        let host = makeHost()
+        let events = FakeEvents()
+        host.events = events
+        events.holdAlerts = true
+        events.onCancelWaiting = { _ in events.releaseAlerts() } // as the app's queue answers a dropped alert
+        let (page, window) = try await editedPage(on: host)
+        defer { window.close(); host.close(page.tabID) }
+        page.webView.evaluateJavaScript("alert('hi')") { _, _ in }
+        try await settle { host.hasPendingDialog(page.tabID) }
+        #expect(host.hasPendingDialog(page.tabID))
+        #expect(await !host.pagesAgreeToEnd([page.tabID]))
+        #expect(events.leaveQuestions == 1)
+    }
+
     /// The page answers only after the wait ran out and the navigation went ahead: its late report doesn't close the tab. A page that really
     /// closes itself still does.
     @Test func aLateAnswerAboutLeavingDoesNotCloseTheTab() async throws {

@@ -12,6 +12,8 @@ import WebKit
 @MainActor
 final class PageEventsRouter: PageEvents {
     private let environment: AppEnvironment
+    /// The tab whose page was last asked about leaving while the user was closing it.
+    private var waitingToLeave: UUID?
     private let controllers: () -> [BrowserWindowController]
     private let privateControllers: () -> [PrivateWindowController]
     /// Opens a new private window beside the given one, with the link as its selected tab; the tab is the link's opener.
@@ -176,17 +178,23 @@ final class PageEventsRouter: PageEvents {
 
     /// A tab whose profile no window shows any more goes to the front browser window, which switches to it.
     func showForLeaving(tabID: UUID) -> Bool {
+        waitingToLeave = tabID
         if let popup = popups.popup(tabID) {
-            popup.window.makeKeyAndOrderFront(nil)
+            popup.window.bringToUser()
             return true
         }
         if let owner = privateController(for: tabID) {
             owner.model.select(tabID)
-            owner.window.makeKeyAndOrderFront(nil)
+            owner.window.bringToUser()
             return true
         }
         guard !isPrivatePage(tabID) else { return false }
         return (controller(for: tabID) ?? controllers().first)?.showForLeaving(tabID: tabID) ?? false
+    }
+
+    /// Brings the last "Leave this page?" back to the user, for a second ⌘Q.
+    func showWaitingLeaveQuestion() {
+        if let waitingToLeave { _ = showForLeaving(tabID: waitingToLeave) }
     }
 
     func chooseFiles(tabID: UUID, allowsMultiple: Bool, allowsDirectories: Bool) async -> [URL]? {

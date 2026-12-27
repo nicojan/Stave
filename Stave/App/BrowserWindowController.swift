@@ -294,17 +294,30 @@ final class BrowserWindowController: NSObject, NSWindowDelegate {
     /// on screen and its pop-ups, or, with the last browser window, every page of browser windows.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard !isAskingToClose else { return false }
-        let host = environment.pageHost
-        let isLast = !peers().contains { $0 !== self && !$0.isClosed }
-        let ending = isLast ? host.persistentTabIDs : shownPage.map { environment.popups.ids(openedBy: $0.tabID) + [$0.tabID] } ?? []
-        guard !ending.isEmpty else { return true }
+        guard !pagesEndingWithWindow.isEmpty else { return true }
         isAskingToClose = true
+        let place = model.place
         Task { @MainActor in
-            let agreed = await host.pagesAgreeToEnd(ending)
-            isAskingToClose = false
-            if agreed, !isClosed { window.close() }
+            defer { isAskingToClose = false }
+            // Read again after each round: another window may have closed meanwhile, which makes this the last one and its pages end too.
+            var asked: Set<UUID> = []
+            while !isClosed {
+                let next = pagesEndingWithWindow.filter { !asked.contains($0) }
+                if next.isEmpty { break }
+                guard await environment.pageHost.pagesAgreeToEnd(next) else { return }
+                asked.formUnion(next)
+            }
+            guard !isClosed else { return }
+            model.go(to: place)
+            window.close()
         }
         return false
+    }
+
+    private var pagesEndingWithWindow: [UUID] {
+        let isLast = !peers().contains { $0 !== self && !$0.isClosed }
+        if isLast { return environment.pageHost.persistentTabIDs }
+        return shownPage.map { environment.popups.ids(openedBy: $0.tabID) + [$0.tabID] } ?? []
     }
 
     func windowWillClose(_ notification: Notification) {

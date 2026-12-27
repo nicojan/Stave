@@ -774,7 +774,7 @@ Not seen by any build session. Everything here needs the real Mac, a pointer, an
    - Focus: the arrow keys in the sidebar keep walking the list; ⌘T then ⌃Tab closes the bar; a click on a row's speaker or × doesn't select the row.
    - Two-finger swipe back and forward, pinch then ⌘0, Picture in Picture from a video's controls, a video with sound waiting for a click (Settings ▸ General turns that off), the speaker on a playing tab and on an Essential.
    - Text typed in a form, then ⌘W, ⌘R, a link to another site, a typed address and a pop-up's red button: each asks "Leave this page?" once, and Cancel keeps the text.
-   - **First, that Stave quits:** ⌘Q, the Dock's Quit and a logout, with nothing typed (at once) and with text typed in tabs of two workspaces (it asks for each, shows each tab, and Cancel keeps Stave open). The same for ⇧⌘W, a private window and deleting a workspace. The quit was tested only as a mechanism, in a small test app.
+   - **First, that Stave quits:** ⌘Q, the Dock's Quit and a logout, with nothing typed (at once) and with text typed in tabs of two workspaces (it asks for each, shows each tab, and Cancel keeps Stave open). The same for ⇧⌘W, a private window and deleting a workspace. Also ⌘Q twice while it asks, the Dock's Quit with Stave hidden, and ⌘Q with the Open File panel up. No quit was seen by hand.
 
 ## Carried into later plans
 

@@ -24,6 +24,7 @@
 		3A45E58A25EFCE4B95B8A42F /* PopupWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68D5BAF4428F66E7794BD8B9 /* PopupWindowController.swift */; };
 		3D464C41BCA6A1B79C118877 /* ArcImportSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21580A0E3C81A87C49AE021C /* ArcImportSession.swift */; };
 		3E05FC0B6C4C6703A321BF0F /* AppDelegate+Settings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A69A09832629A93F3D86BBE1 /* AppDelegate+Settings.swift */; };
+		411CA9740CB059E27D2F2991 /* WindowFront.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33CD35E4132023B5BBE971DA /* WindowFront.swift */; };
 		4360D4C8CE0C05CB647EEE2D /* PagePrompts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 81C34DA111F10EAB2462EFD5 /* PagePrompts.swift */; };
 		43B34A91418D69D440399677 /* SwipeCatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF5F7C81B2A9BB75BD50EA5B /* SwipeCatcher.swift */; };
 		44899E6CC9B3AD9E19EA129F /* StorePageWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = B6F3D4CB49D8998582C21D9A /* StorePageWriter.swift */; };
@@ -83,6 +84,7 @@
 		1BCA109F1ED09F14F92FE8AF /* CompactContainer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CompactContainer.swift; sourceTree = "<group>"; };
 		21580A0E3C81A87C49AE021C /* ArcImportSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArcImportSession.swift; sourceTree = "<group>"; };
 		2527A6CB8EBE50648299A1D9 /* HistoryClearPrompt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryClearPrompt.swift; sourceTree = "<group>"; };
+		33CD35E4132023B5BBE971DA /* WindowFront.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowFront.swift; sourceTree = "<group>"; };
 		35949971D03A0BCD6CA538C1 /* WorkspaceEditor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceEditor.swift; sourceTree = "<group>"; };
 		36EE5AA95C105938B9CB1919 /* StandardShortcutKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StandardShortcutKeys.swift; sourceTree = "<group>"; };
 		37F806ED539F7D1586C99B13 /* SidebarDragState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SidebarDragState.swift; sourceTree = "<group>"; };
@@ -230,6 +232,7 @@
 				36EE5AA95C105938B9CB1919 /* StandardShortcutKeys.swift */,
 				BD3BA1703865C93D34246435 /* StaveApp.swift */,
 				B6F3D4CB49D8998582C21D9A /* StorePageWriter.swift */,
+				33CD35E4132023B5BBE971DA /* WindowFront.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -467,6 +470,7 @@
 				9120B1829D328055C745B599 /* TabPlaceholderView.swift in Sources */,
 				C175DE87461838B99B862775 /* TabSoundButton.swift in Sources */,
 				B5DE3A18A3B66672C4DA2257 /* WebsitesPane.swift in Sources */,
+				411CA9740CB059E27D2F2991 /* WindowFront.swift in Sources */,
 				BA73175DC44727176C4A6AAA /* WorkspaceEditor.swift in Sources */,
 				984B8D0F42BC2319E1F111F5 /* WorkspaceSwitcher.swift in Sources */,
 			);

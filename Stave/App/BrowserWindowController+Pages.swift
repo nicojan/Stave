@@ -225,8 +225,11 @@ extension BrowserWindowController: PageLifecycle {
     func tabsMayEnd(_ ids: [UUID], then proceed: @escaping @MainActor () -> Void) {
         let pages = ids.flatMap { environment.popups.ids(openedBy: $0) + [$0] }.filter { pageHost.existingPage($0) != nil }
         guard !pages.isEmpty else { return proceed() }
-        Task { @MainActor [pageHost] in
-            if await pageHost.pagesAgreeToEnd(pages) { proceed() }
+        let place = model.place
+        Task { @MainActor [pageHost, model] in
+            guard await pageHost.pagesAgreeToEnd(pages) else { return }
+            model.go(to: place) // the questions may have switched to the workspace being deleted
+            proceed()
         }
     }
 

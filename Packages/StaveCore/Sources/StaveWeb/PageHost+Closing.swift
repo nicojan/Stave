@@ -50,9 +50,18 @@ extension PageHost {
     /// They are asked in turn, and the first "stay" ends it; pages that had agreed by then stay open and usable.
     public func pagesAgreeToEnd(_ ids: [UUID]) async -> Bool {
         for id in ids where existingPage(id) != nil {
+            await dropOtherDialogs(id)
             guard await agrees(id, isUserClose: true) else { return false }
         }
         return true
+    }
+
+    /// A page behind an unanswered `alert()` can't be asked: its script is stopped there. The dialog would go with the page anyway, so it is
+    /// answered now, and the page gets to ask about its work.
+    private func dropOtherDialogs(_ tabID: UUID) async {
+        guard hasPendingDialog(tabID), !leaveQuestions.contains(tabID) else { return }
+        events?.cancelWaitingQuestions(tabID: tabID)
+        for _ in 0..<40 where hasPendingDialog(tabID) { try? await Task.sleep(for: .milliseconds(25)) }
     }
 
     private func agrees(_ tabID: UUID, isUserClose: Bool) async -> Bool {
@@ -131,7 +140,8 @@ extension PageHost {
         current.token = UUID()
         closingTabs[tabID] = current
         let token = current.token
-        let limit = closeLimit
+        // Unseen pages can be slow to wake, and more is lost here: a window's or all of Stave's pages get longer than one tab does.
+        let limit = closing.keepsTab && closing.isUserClose ? endLimit : closeLimit
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: limit)
             // A question on screen has all the time it needs.

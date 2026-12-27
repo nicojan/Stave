@@ -212,6 +212,24 @@ struct TabFocusTests {
         #expect(!model.reveal(UUID(), profileID: nil))
     }
 
+    /// A question took the window to another workspace; afterwards it is back where the user was, or as near as what is left allows.
+    @Test func theWindowComesBackAfterAQuestion() throws {
+        let (model, ids) = try makeModel()
+        model.createWorkspace(name: "Other", icon: "", colorHex: "#336699")
+        model.openTab(url: "https://other.example/")
+        let place = model.place
+        #expect(model.reveal(ids[0], profileID: nil))
+        #expect(model.place != place)
+        model.go(to: place)
+        #expect(model.place == place)
+        #expect(model.reveal(ids[0], profileID: nil))
+        model.deleteWorkspace(place.workspaceID)
+        let now = model.place
+        model.go(to: place)
+        #expect(model.place == now, "that workspace is gone")
+        #expect(model.lastError == nil)
+    }
+
     /// Deleting a workspace waits for its pages, and does nothing when one is to stay.
     @Test func deletingAWorkspaceAsksItsPages() throws {
         let (model, ids) = try makeModel()

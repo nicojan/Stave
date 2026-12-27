@@ -16,6 +16,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var isTerminating = false
     /// Pages are being asked whether Stave may quit.
     private var isAskingToQuit = false
+    /// Every page agreed (or none was there to ask): nothing holds the quit back any more.
+    private var hasAgreedToQuit = false
     /// True once every saved window is open. A launch that fails part-way must not save its partial set over the user's windows.
     private(set) var launchCompleted = false
     /// What the Workspaces menu and Settings show; refreshed when the key window, its workspaces or the ⌃1–9 setting change.
@@ -52,11 +54,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         quit()
     }
 
-    /// Quitting never waits on a sheet: every sheet on every window ends (an open file picker is a sheet, so it is cancelled), then the app
-    /// terminates through the usual save path. An import in flight is one transaction, so quitting during it is atomic.
+    /// Every way of quitting comes here: ⌘Q, the Dock and a logout (the quit event), and any other `terminate` through
+    /// `applicationShouldTerminate`. Pages with unsaved work are asked before anything ends, one after the other, and "Cancel" on any of them
+    /// keeps Stave open, as in every browser. Asking comes first on purpose: AppKit's own `.terminateLater` waits in a nested run loop, which
+    /// never ends when it was entered from the main queue.
     func quit() {
+        if NSApp.modalWindow != nil {
+            // ⌘O's panel or an alert is running its own loop: end that, and quit from the ordinary one.
+            NSApp.abortModal()
+            perform(#selector(quitAfterModal), with: nil, afterDelay: 0, inModes: [.default])
+            return
+        }
+        // Quit chosen again: show the question that is waiting.
+        if isAskingToQuit { return pageEvents?.showWaitingLeaveQuestion() ?? () }
         // Pending page history is written while every page is still there, before any window closes.
         environment?.pageHost.flushAll()
+        guard launchCompleted, let host = environment?.pageHost, !host.livePageIDs.isEmpty else { return endSheetsAndTerminate() }
+        isAskingToQuit = true
+        // The page on screen first: most often it is the one being worked in.
+        let shown = [frontController?.shownPage?.tabID].compactMap { $0 }
+        let order = shown + host.livePageIDs.filter { !shown.contains($0) }
+        let places = controllers.map { ($0, $0.model.place) }
+        Task { @MainActor in
+            let agreed = await host.pagesAgreeToEnd(order)
+            isAskingToQuit = false
+            guard agreed else { return }
+            // The questions may have taken windows to other workspaces; the next launch opens where the user was.
+            for (controller, place) in places where !controller.isClosed { controller.model.go(to: place) }
+            endSheetsAndTerminate()
+        }
+    }
+
+    @objc private func quitAfterModal() { quit() }
+
+    /// Quitting never waits on a sheet: every sheet on every window ends (an open file picker is a sheet, so it is cancelled), then the app
+    /// terminates through the usual save path. An import in flight is one transaction, so quitting during it is atomic.
+    private func endSheetsAndTerminate() {
         for controller in controllers { controller.sidebarPresenter.dismissAllSheets() }
         for window in NSApp.windows {
             var chain: [NSWindow] = []
@@ -67,26 +100,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 sheet.sheetParent?.endSheet(sheet, returnCode: .cancel)
             }
         }
-        // Always from a plain event: `.terminateLater` waits in a nested run loop, and one entered from the main queue (a task, a dispatched
-        // block) would keep that queue, and so the answer, from ever running.
-        NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0, inModes: [.common])
+        hasAgreedToQuit = true
+        NSApp.terminate(nil)
     }
 
-    /// Every way of quitting comes here (⌘Q, the Dock, a logout). Pages with unsaved work are asked first; "Cancel" on any of them keeps Stave
-    /// open, as in every browser.
+    /// A `terminate` that didn't come through `quit()` goes there first when there are pages to ask.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard launchCompleted, let host = environment?.pageHost, !host.livePageIDs.isEmpty else { return .terminateNow }
-        guard !isAskingToQuit else { return .terminateCancel }
-        isAskingToQuit = true
-        // The page on screen first: most often it is the one being worked in.
-        let shown = [frontController?.shownPage?.tabID].compactMap { $0 }
-        let order = shown + host.livePageIDs.filter { !shown.contains($0) }
-        Task { @MainActor in
-            let agreed = await host.pagesAgreeToEnd(order)
-            isAskingToQuit = false
-            sender.reply(toApplicationShouldTerminate: agreed)
-        }
-        return .terminateLater
+        guard !hasAgreedToQuit, launchCompleted, environment?.pageHost.livePageIDs.isEmpty == false else { return .terminateNow }
+        perform(#selector(quitAfterModal), with: nil, afterDelay: 0, inModes: [.default])
+        return .terminateCancel
     }
 
     /// Opening the database can take long (a pre-migration copy and the migration of a large file), so it runs off the main actor and the
