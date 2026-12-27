@@ -67,8 +67,11 @@ extension QuestionAnswer {
     func alert(tabID: UUID, origin: String?, message: String) async
     func confirm(tabID: UUID, origin: String?, message: String) async -> Bool
     func prompt(tabID: UUID, origin: String?, message: String, defaultText: String?) async -> String?
-    /// "Leave this page?": the page has unsaved work and is closing, reloading or going elsewhere. False keeps it.
-    func confirmLeave(tabID: UUID, origin: String?) async -> Bool
+    /// "Leave this page?": the page has unsaved work and is closing, reloading or going elsewhere, because of the user (`byUser`: a close, a
+    /// reload) or of something in the page. False keeps it.
+    func confirmLeave(tabID: UUID, origin: String?, byUser: Bool) async -> Bool
+    /// The user is closing the tab and its page asks first: brings the tab and its window (or pop-up) to the front, so the question is seen.
+    func showForLeaving(tabID: UUID)
     func chooseFiles(tabID: UUID, allowsMultiple: Bool, allowsDirectories: Bool) async -> [URL]?
     /// Whose downloads list the page's download joins. Nil: no owner can be found, and the download is refused.
     func downloadOwner(tabID: UUID) -> DownloadOwner?
@@ -270,13 +273,32 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
 
     public func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, preferences: WKWebpagePreferences) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
         let request = NavigationRequest(navigationAction)
-        let policy = decide(request)
+        var policy = decide(request)
+        if policy == .allow, leavesForAnotherSite(request), let host {
+            if await host.mayLeave(tabID) {
+                agreedToLeave = Date()
+            } else {
+                stayed()
+                policy = .cancel
+            }
+        }
         // A public site's `http` address is tried over `https` first; WebKit goes back to `http` by itself when that fails.
         if #available(macOS 15.2, *), policy == .allow, !request.targetsNewWindow,
            HTTPSUpgrade.applies(to: request.url, isMainFrame: request.isMainFrame, method: navigationAction.request.httpMethod ?? "GET") {
             preferences.preferredHTTPSNavigationPolicy = .automaticFallbackToHTTP
         }
         return (policy, preferences)
+    }
+
+    /// When the user (or a page with nothing to ask) agreed to the navigation now under way: its redirects, and WebKit's own question where it
+    /// does ask, are not asked about again.
+    private var agreedToLeave: Date?
+    private static let agreementLifetime: TimeInterval = 10
+    var hasAgreedToLeave: Bool { agreedToLeave.map { Date().timeIntervalSince($0) < Self.agreementLifetime } ?? false }
+
+    private func leavesForAnotherSite(_ navigation: NavigationRequest) -> Bool {
+        guard navigation.isMainFrame, !navigation.targetsNewWindow, !hasAgreedToLeave, let shown = page?.lastCommittedURL.flatMap(SiteHost.normalized) else { return false }
+        return SiteHost.normalized(navigation.url) != shown
     }
 
     func decide(_ navigation: NavigationRequest) -> WKNavigationActionPolicy {
@@ -439,6 +461,7 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
         mainFrameStarted = false
         provisionalNavigation = nil
         superseded = nil
+        agreedToLeave = nil
         allowedFrameHosts = []
         // Zoom follows the committed site, or goes back to 100 % (decision 12), so it never leaks to another site.
         if let page { host?.applyStoredZoom(to: page) }
@@ -449,6 +472,15 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
 
     public func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         navigationStarted(navigation.map(ObjectIdentifier.init))
+    }
+
+    /// The user chose to stay on a page that was leaving. The navigation was allowed but never started, which WebKit reports to nobody, so the
+    /// other site's content blocking and agent come off here.
+    func stayed() {
+        guard mainFrameProvisional, !mainFrameStarted, let page, !page.isClosed else { return }
+        mainFrameProvisional = false
+        provisionalNavigation = nil
+        restoreCommittedSite(page: page)
     }
 
     /// WebKit started the navigation the policy just allowed: from now on its failure, and only its failure, ends the provisional state.
@@ -502,6 +534,7 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
             mainFrameProvisional = false
             mainFrameStarted = false
             provisionalNavigation = nil
+            agreedToLeave = nil
             if let site { events?.cancelWaitingAuthQuestions(tabID: tabID, site: site) }
             // A load that fails or is stopped leaves the committed page shown: its site's agent goes back on.
             if let page { restoreCommittedSite(page: page) }

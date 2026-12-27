@@ -1,12 +1,22 @@
 import Foundation
 
 extension BrowserWindowModel {
-    /// The user closes a tab. Its page may first want to ask about unsaved work ("Leave this page?"); the tab then closes later, when the page
-    /// says so (`close`, through the page's own closing). Returns whether it closed now.
+    /// The user closes a tab. Its page may first want to ask about unsaved work ("Leave this page?"); the tab then closes later, if the user
+    /// agrees. Returns whether it closed now.
     @discardableResult
     public func requestClose(_ id: UUID) -> Bool {
-        guard pages?.tabMayClose(id) ?? true else { return false }
-        close(id)
+        whenPageAgrees(id) { $0.close(id) }
+    }
+
+    /// Runs `act`, which ends the tab's page, now or once the page (and the user) agree. Returns whether it ran now.
+    @discardableResult
+    func whenPageAgrees(_ id: UUID, _ act: @escaping @MainActor (BrowserWindowModel) -> Void) -> Bool {
+        let later: @MainActor () -> Void = { [weak self] in if let self { act(self) } }
+        guard pages?.tabMayClose(id, then: later) ?? true else { return false }
+        act(self)
         return true
     }
+
+    /// Whether the tab is one of the shown workspace's, or an Essential of the profile.
+    public func holds(_ tabID: UUID) -> Bool { Self.allTabs(in: snapshot).contains { $0.id == tabID } }
 }

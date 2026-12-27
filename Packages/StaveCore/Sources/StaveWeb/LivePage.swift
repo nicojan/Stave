@@ -151,6 +151,9 @@ public final class LivePage {
     /// How many loads the user started here (Reload, a typed address, an opened file), as opposed to the page's own navigations: a new value lets the page ask
     /// for a sign-in again after repeated cancels (`AuthQuestionGate`).
     @ObservationIgnored private(set) var userLoadCount = 0
+    @ObservationIgnored private var userLoadedAt: Date?
+    /// The user reloaded or typed an address a moment ago, so a page leaving now leaves because of them.
+    var userJustLoaded: Bool { userLoadedAt.map { now().timeIntervalSince($0) <= PageHost.userLoadWindow } ?? false }
     @ObservationIgnored var lastShownAt: Date
     /// The folder (or the file alone) this tab's opened file may read, set by `PageHost.loadFile`. In memory only, never stored: a user-clicked
     /// `file:` link inside it opens (decision 6).
@@ -211,6 +214,7 @@ public final class LivePage {
     public func userStartedLoad() {
         userActed()
         userLoadCount += 1
+        userLoadedAt = now()
     }
 
     /// Restores the stored back/forward list, or loads the stored URL once the navigation policy allows it.

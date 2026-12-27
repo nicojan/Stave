@@ -206,7 +206,13 @@ extension BrowserWindowController: PageLifecycle {
     func tabWillClose(_ id: UUID) { pageHost.flushTitle(id) }
 
     /// The user closes the tab: its page may hold unsaved work, and is asked first.
-    func tabMayClose(_ id: UUID) -> Bool { pageHost.mayClose(id) }
+    func tabMayClose(_ id: UUID, then proceed: @escaping @MainActor () -> Void) -> Bool {
+        pageHost.mayClose(id) { [weak self] in
+            let pageHadKeyboard = self?.window.firstResponder is WKWebView
+            proceed()
+            if pageHadKeyboard { self?.focusSelectedPage() }
+        }
+    }
 
     /// This window closed and no window shows these tabs: a JavaScript dialog one of them waits on is answered with its safe value, since
     /// nothing will ever show it.
@@ -241,7 +247,7 @@ extension BrowserWindowController: PageLifecycle {
     func tabNavigated(_ id: UUID) {
         guard pageHost.existingPage(id) != nil else { return }
         endQuestionsEverywhere(for: id)
-        pageHost.close(id)
+        pageHost.close(id, keepsMute: true)
         // A window showing the tab remakes the page now, after re-reading the store (its snapshot would still hold the old address and
         // history until the revision reaches it). Its own observer would also do it, but only when the address changed.
         for controller in peers() where controller !== self && controller.model.selectedTabID == id {

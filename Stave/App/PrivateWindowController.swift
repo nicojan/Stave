@@ -335,7 +335,13 @@ extension PrivateWindowController: PageLifecycle {
     }
 
     /// The user closes the tab: its page may hold unsaved work, and is asked first.
-    func tabMayClose(_ id: UUID) -> Bool { pageHost.mayClose(id) }
+    func tabMayClose(_ id: UUID, then proceed: @escaping @MainActor () -> Void) -> Bool {
+        pageHost.mayClose(id) { [weak self] in
+            let pageHadKeyboard = self?.window.firstResponder is WKWebView
+            proceed()
+            if pageHadKeyboard { self?.focusSelectedPage() }
+        }
+    }
 
     func tabNavigated(_ id: UUID) {}
     /// Nothing reopens into a private window (it has no archive); its new tabs are user-opened already.

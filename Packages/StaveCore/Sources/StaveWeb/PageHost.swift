@@ -83,8 +83,9 @@ public final class PageHost {
     @ObservationIgnored public var blocksAutoplay: @MainActor () -> Bool = { true }
     /// The tabs the user muted, kept while Stave runs (`PageHost+Sound`).
     @ObservationIgnored var mutedTabs: Set<UUID> = []
-    /// The tabs whose page was asked whether it may close, and the current wait's token (`PageHost+Closing`).
-    @ObservationIgnored var closingTabs: [UUID: UUID] = [:]
+    /// The tabs the user is closing whose page hasn't agreed yet, and those with "Leave this page?" up or waiting (`PageHost+Closing`).
+    @ObservationIgnored var closingTabs: [UUID: ClosingTab] = [:]
+    @ObservationIgnored var leaveQuestions: Set<UUID> = []
     /// Seams for tests: asks WebKit to close a page (true: nothing to wait for), and how long it may take to answer.
     @ObservationIgnored var closeAsker: @MainActor (WKWebView) -> Bool = PageHost.tryClose
     @ObservationIgnored var closeLimit: Duration = .seconds(1)
@@ -212,7 +213,8 @@ public final class PageHost {
     /// Flushes pending state, snapshots the page (kept only while a window still shows the tab, see `storeSnapshot`), then tears it down,
     /// within `snapshotTimeout` whatever the snapshot does.
     public func unload(_ tabID: UUID) {
-        closingTabs[tabID] = nil
+        replaceClosing(tabID, with: nil)
+        leaveQuestions.remove(tabID)
         guard let page = pages.removeValue(forKey: tabID) else { return }
         events?.cancelWaitingQuestions(tabID: tabID)
         delegates[tabID]?.refuseWaitingDownloads()
@@ -225,9 +227,11 @@ public final class PageHost {
 
     /// Ends the page without flushing: its tab is gone, so nothing more is written for it.
     /// The snapshot goes too, also for a page hibernation already unloaded (which `unload` left a snapshot for).
-    public func close(_ tabID: UUID) {
-        mutedTabs.remove(tabID)
-        closingTabs[tabID] = nil
+    /// `keepsMute`: the tab lives on and gets a new page (Back to Pinned Page).
+    public func close(_ tabID: UUID, keepsMute: Bool = false) {
+        if !keepsMute { mutedTabs.remove(tabID) }
+        leaveQuestions.remove(tabID)
+        replaceClosing(tabID, with: nil)
         dropSnapshot(tabID)
         snapshotTokens[tabID] = nil
         guard let page = pages.removeValue(forKey: tabID) else { return }

@@ -92,21 +92,94 @@ extension WebKitTests.PageDelegateTests {
         let (page, window) = try await editedPage(on: host)
         defer { window.close(); host.close(page.tabID) }
 
-        // Stay: the tab lives on past the limit a silent page gets.
+        // Stay, after thinking about it for longer than a silent page gets: the tab lives on.
         host.closeLimit = .milliseconds(200)
-        #expect(!host.mayClose(page.tabID))
+        events.leaveDelay = .milliseconds(1500)
+        var closed = 0
+        #expect(!host.mayClose(page.tabID) { closed += 1 })
         try await settle { events.leaveQuestions == 1 }
-        #expect(events.leaveQuestions == 1)
-        try await settle(20) { !events.closed.isEmpty }
-        #expect(events.closed.isEmpty && !host.isClosing(page.tabID))
+        #expect(events.shownForLeaving == [page.tabID], "the question is brought to the user")
+        #expect(!host.mayClose(page.tabID) { closed += 1 }, "closing again shows the question again")
+        #expect(events.shownForLeaving.count == 2)
+        try await settle { !host.isClosing(page.tabID) }
+        try await settle(20) { closed > 0 }
+        #expect(closed == 0 && events.closed.isEmpty && events.leaveQuestions == 1)
 
-        // Leave: WebKit closes the page, once.
+        // Leave: what the user asked for happens once.
         host.closeLimit = .seconds(5)
+        events.leaveDelay = .zero
         events.leaveAnswer = true
-        #expect(!host.mayClose(page.tabID))
-        try await settle { !events.closed.isEmpty }
+        #expect(!host.mayClose(page.tabID) { closed += 1 })
+        try await settle { closed > 0 }
+        try await settle(10) { closed > 1 }
+        #expect(closed == 1 && events.closed.isEmpty)
+        #expect(events.leaveByUser == [true, true])
+    }
+
+    /// A page that reloads itself asks as itself, not as the user, so its questions can be stopped (`PageDialogCoordinator.leave`). Staying
+    /// puts back the settings of the site on screen when a link was leaving for another.
+    @Test func aPageLeavingByItselfIsNotTheUser() async throws {
+        let host = makeHost()
+        let events = FakeEvents()
+        host.events = events
+        let (page, window) = try await editedPage(on: host)
+        defer { window.close(); host.close(page.tabID) }
+        _ = try? await page.webView.evaluateJavaScript("location.reload(); 1")
+        try await settle { events.leaveQuestions == 1 }
+        #expect(events.leaveByUser == [false])
+        _ = try? await page.webView.evaluateJavaScript("location.href = 'https://other.example/'; 1")
+        try await settle { events.leaveQuestions == 2 }
+        #expect(events.leaveByUser == [false, false])
+        let delegate = try delegate(of: page)
+        try await settle { !delegate.mainFrameProvisional }
+        #expect(!delegate.mainFrameProvisional && page.blockingHost == "example.com")
+        #expect(try await page.webView.evaluateJavaScript("document.querySelector('input').value") as? String == "a", "Cancel keeps the work")
+        page.webView.reload()
+        try await settle { events.leaveQuestions == 3 }
+        #expect(events.leaveByUser.last == true)
+    }
+
+    /// WebKit asks nothing when the next page is another site's, so Stave does: once, for a typed address too, and Leave goes there.
+    @Test func leavingForAnotherSiteAsksOnce() async throws {
+        let host = makeHost()
+        let events = FakeEvents()
+        host.events = events
+        host.testRuleLists = []
+        let server = try await LoopbackServer()
+        defer { server.stop() }
+        let (page, window) = try await editedPage(on: host)
+        defer { window.close(); host.close(page.tabID) }
+        host.loadTyped(server.url("/next"), in: page.tabID)
+        try await settle { events.leaveQuestions == 1 }
+        #expect(events.leaveByUser == [true])
+        try await settle(10) { !server.requests.isEmpty }
+        #expect(server.requests.isEmpty && page.status.committedURL == "https://example.com/")
+
+        events.leaveAnswer = true
+        host.loadTyped(server.url("/next"), in: page.tabID)
+        try await settle { page.status.committedURL == server.url("/next") }
+        #expect(page.status.committedURL == server.url("/next"))
         #expect(events.leaveQuestions == 2)
-        #expect(events.closed == [page.tabID])
+    }
+
+    /// The user closes the tab while the page's own question about going elsewhere is up: the answer closes the tab, and the other navigation
+    /// is over.
+    @Test func closingWhileThePageIsLeavingCloses() async throws {
+        let host = makeHost()
+        let events = FakeEvents()
+        host.events = events
+        events.leaveDelay = .milliseconds(400)
+        events.leaveAnswer = true
+        host.closeLimit = .milliseconds(300)
+        let (page, window) = try await editedPage(on: host)
+        defer { window.close(); host.close(page.tabID) }
+        _ = try? await page.webView.evaluateJavaScript("location.href = 'https://other.example/'; 1")
+        try await settle { events.leaveQuestions == 1 }
+        var closed = 0
+        #expect(!host.mayClose(page.tabID) { closed += 1 })
+        try await settle { closed > 0 }
+        #expect(closed == 1 && events.leaveQuestions == 1)
+        #expect(page.status.committedURL == "https://example.com/")
     }
 
     @Test func reloadingAPageWithUnsavedWorkAsksFirst() async throws {
@@ -140,19 +213,21 @@ extension WebKitTests.PageDelegateTests {
         let events = FakeEvents()
         host.events = events
         let blank = host.page(for: request(), writer: writer)
-        #expect(host.mayClose(blank.tabID))
+        #expect(host.mayClose(blank.tabID) {})
         host.close(blank.tabID)
-        #expect(host.mayClose(UUID()), "no page")
+        #expect(host.mayClose(UUID()) {}, "no page")
 
         let page = host.page(for: request(), writer: writer)
         page.webView.loadHTMLString("<p>x</p>", baseURL: URL(string: "https://example.com/"))
         try await settle { page.status.committedURL != nil }
         host.closeAsker = { _ in false }
         host.closeLimit = .milliseconds(100)
-        #expect(!host.mayClose(page.tabID))
-        #expect(!host.mayClose(page.tabID))
-        try await settle { !events.closed.isEmpty }
-        #expect(events.closed == [page.tabID])
+        var closed = 0
+        #expect(!host.mayClose(page.tabID) { closed += 1 })
+        #expect(!host.mayClose(page.tabID) { closed += 1 })
+        try await settle { closed > 0 }
+        try await settle(10) { closed > 1 }
+        #expect(closed == 1)
         host.close(page.tabID)
     }
 }

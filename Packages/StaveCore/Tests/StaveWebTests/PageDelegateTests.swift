@@ -199,7 +199,17 @@ final class FakeEvents: PageEvents {
     /// How often "Leave this page?" was asked, and the answer given.
     var leaveQuestions = 0
     var leaveAnswer = false
-    func confirmLeave(tabID: UUID, origin: String?) async -> Bool { leaveQuestions += 1; return leaveAnswer }
+    /// Whether each question came from the user's own close or reload, and how long the user takes to answer.
+    var leaveByUser: [Bool] = []
+    var leaveDelay: Duration = .zero
+    var shownForLeaving: [UUID] = []
+    func confirmLeave(tabID: UUID, origin: String?, byUser: Bool) async -> Bool {
+        leaveQuestions += 1
+        leaveByUser.append(byUser)
+        try? await Task.sleep(for: leaveDelay)
+        return leaveAnswer
+    }
+    func showForLeaving(tabID: UUID) { shownForLeaving.append(tabID) }
     /// False: no owner can be found for the page, so its downloads are refused.
     var hasOwner = true
     func downloadOwner(tabID: UUID) -> DownloadOwner? { hasOwner ? .profile(tabID) : nil }

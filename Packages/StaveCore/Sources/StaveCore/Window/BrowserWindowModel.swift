@@ -25,16 +25,16 @@ public protocol PageLifecycle: AnyObject {
     /// The tab is about to be archived: its page writes any title still waiting (the archive keeps the last title written). Told before the
     /// store closes the tab. Optional: the default does nothing.
     func tabWillClose(_ id: UUID)
-    /// The user wants the tab closed. False: its page asks about unsaved work first and closes the tab itself if the user agrees. Optional:
-    /// the default lets it close.
-    func tabMayClose(_ id: UUID) -> Bool
+    /// The user wants something that ends the tab's page (closing, removing or resetting it). False: the page asks about unsaved work first, and
+    /// `proceed` runs if the user agrees. Optional: the default lets it go ahead.
+    func tabMayClose(_ id: UUID, then proceed: @escaping @MainActor () -> Void) -> Bool
 }
 
 extension PageLifecycle {
     public func tabTakenOver(_ id: UUID) {}
     public func tabsLeftWithoutWindow(_ ids: [UUID]) {}
     public func tabWillClose(_ id: UUID) {}
-    public func tabMayClose(_ id: UUID) -> Bool { true }
+    public func tabMayClose(_ id: UUID, then proceed: @escaping @MainActor () -> Void) -> Bool { true }
 }
 
 /// What one browser window shows and does. Views read it and call it; every write goes through `perform(_:)`,
@@ -187,7 +187,7 @@ public final class BrowserWindowModel: CommandBarWindow {
         )
     }
 
-    private static func allTabs(in snapshot: SidebarSnapshot) -> [Tab] {
+    static func allTabs(in snapshot: SidebarSnapshot) -> [Tab] {
         snapshot.essentials + pinnedTabs(snapshot.pinned) + snapshot.regular
     }
 
@@ -471,10 +471,10 @@ public final class BrowserWindowModel: CommandBarWindow {
         case (.pin, .tab(let id)): pin(id, folderID: nil)
         case (.unpin, .tab(let id)): unpin(id)
         case (.addToEssentials, .tab(let id)): makeEssential(id)
-        case (.backToPinnedPage, .tab(let id)): resetPinned(id)
+        case (.backToPinnedPage, .tab(let id)): whenPageAgrees(id) { $0.resetPinned(id) }
         case (.closeTab, .tab(let id)): requestClose(id)
-        case (.removeFromPinned, .tab(let id)): remove(id) { removePinned($0) }
-        case (.removeFromEssentials, .tab(let id)): remove(id) { removeEssential($0) }
+        case (.removeFromPinned, .tab(let id)): whenPageAgrees(id) { model in model.remove(id) { model.removePinned($0) } }
+        case (.removeFromEssentials, .tab(let id)): whenPageAgrees(id) { model in model.remove(id) { model.removeEssential($0) } }
         case (.moveUp, _), (.moveLeft, _): move(item, by: -1)
         case (.moveDown, _), (.moveRight, _): move(item, by: 1)
         case (.deleteFolder, .folder(let id)): deleteFolder(id)
@@ -745,7 +745,7 @@ public final class BrowserWindowModel: CommandBarWindow {
         case .closeTab: if let id = selectedTabID { requestClose(id) }
         case .pinTab: if let id = selectedTabID { pin(id, folderID: nil) }
         case .unpinTab: if let id = selectedTabID { unpin(id) }
-        case .resetPinnedTab: if let id = selectedTabID { resetPinned(id) }
+        case .resetPinnedTab: if let id = selectedTabID { whenPageAgrees(id) { $0.resetPinned(id) } }
         case .copyAddress: if let tab = selectedTab, !tab.url.isEmpty { return .copy(tab.url) }
         case .copyCleanAddress: if let tab = selectedTab, !tab.url.isEmpty { return .copy(CleanLink.cleaned(tab.url)) }
         case .switchProfile(let id, _): switchProfile(to: id)

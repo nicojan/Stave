@@ -190,7 +190,8 @@ struct TabFocusTests {
     @MainActor
     private final class Refusing: PageLifecycle {
         var asked: [UUID] = []
-        func tabMayClose(_ id: UUID) -> Bool { asked.append(id); return false }
+        var agreed: [@MainActor () -> Void] = []
+        func tabMayClose(_ id: UUID, then proceed: @escaping @MainActor () -> Void) -> Bool { asked.append(id); agreed.append(proceed); return false }
         func tabClosed(_ id: UUID) {}
         func tabUnloaded(_ id: UUID) {}
         func tabDeselected(_ id: UUID) {}
@@ -211,7 +212,21 @@ struct TabFocusTests {
         _ = model.perform(.action(.closeTab), mode: .currentTab)
         #expect(pages.asked == Array(repeating: ids[0], count: 4))
         #expect(model.tabsInSidebarOrder == ids)
-        model.close(ids[0])
+        pages.agreed[0]()
+        #expect(!model.tabsInSidebarOrder.contains(ids[0]))
+    }
+
+    /// Removing a pinned tab, or sending it back to its pinned page, ends its page too, and does what was asked only once the page agrees.
+    @Test func removingAndResettingAPinnedTabAskThePage() throws {
+        let (model, ids) = try makeModel()
+        model.pin(ids[0], folderID: nil)
+        let pages = Refusing()
+        model.pages = pages
+        model.run(.backToPinnedPage, on: .tab(ids[0]))
+        model.run(.removeFromPinned, on: .tab(ids[0]))
+        #expect(pages.asked == [ids[0], ids[0]])
+        #expect(model.tabsInSidebarOrder.contains(ids[0]))
+        pages.agreed[1]()
         #expect(!model.tabsInSidebarOrder.contains(ids[0]))
     }
 }

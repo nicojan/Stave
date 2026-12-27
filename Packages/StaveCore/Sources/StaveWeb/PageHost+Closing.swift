@@ -2,11 +2,25 @@ import AppKit
 import StaveCore
 import WebKit
 
-/// Closing a tab whose page may hold unsaved work. WebKit's private `_tryClose` (what Safari's own tabs use) runs the page's `beforeunload`: the
-/// page may ask ("Leave this page?"), and WebKit then reports `webViewDidClose`, which closes the tab the usual way. Where it is missing, tabs
-/// close at once.
+/// Something that ends a page, waiting for the page to agree: the user closing, resetting or removing its tab, or the page going to another
+/// site. Exactly one of `proceed` and `declined` runs.
+struct ClosingTab {
+    /// The current wait; a later one replaces it.
+    var token = UUID()
+    /// The user is closing the tab; false for a page going elsewhere.
+    let isUserClose: Bool
+    /// What was asked for, run once the page agrees.
+    let proceed: @MainActor () -> Void
+    /// The user chose to stay, the page went away, or something else was asked for instead.
+    let declined: @MainActor () -> Void
+}
+
+/// Ending a page that may hold unsaved work. WebKit's private `_tryClose` (what Safari's own tabs use) runs the page's `beforeunload`: the page
+/// may ask ("Leave this page?"), and WebKit then reports `webViewDidClose`. Where it is missing, pages end at once.
 extension PageHost {
     private static let tryCloseSelector = NSSelectorFromString("_tryClose")
+    /// How long after the user's own reload or typed address a leave question still counts as theirs.
+    static let userLoadWindow: TimeInterval = 2
 
     /// WebKit's answer: true when nothing in the page needs to run first.
     static func tryClose(_ webView: WKWebView) -> Bool {
@@ -15,35 +29,80 @@ extension PageHost {
         return unsafeBitCast(method, to: TryClose.self)(webView, tryCloseSelector)
     }
 
-    /// Whether the user's close may go ahead now. False: the page is being asked, and the tab closes when it agrees, or after `closeLimit` when it
-    /// answers nothing (a hung page must not keep its tab).
-    public func mayClose(_ tabID: UUID) -> Bool {
+    /// Whether what the user asked for may happen now. False: the page is being asked, and `proceed` runs when it agrees, or after `closeLimit`
+    /// when it answers nothing (a hung page must not keep its tab).
+    public func mayClose(_ tabID: UUID, then proceed: @escaping @MainActor () -> Void) -> Bool {
+        mayEnd(tabID, ClosingTab(isUserClose: true, proceed: proceed, declined: {}))
+    }
+
+    /// Whether the page may go to another site. WebKit runs `beforeunload` itself when a page goes to its own site or reloads, but not when the
+    /// next page gets another web process, which is every other site (measured on macOS 27): a link or a typed address would silently drop
+    /// unsaved work.
+    func mayLeave(_ tabID: UUID) async -> Bool {
+        await withCheckedContinuation { continuation in
+            let asked = ClosingTab(isUserClose: false, proceed: { continuation.resume(returning: true) }, declined: { continuation.resume(returning: false) })
+            if mayEnd(tabID, asked) { continuation.resume(returning: true) }
+        }
+    }
+
+    /// True: go ahead, and neither of `closing`'s closures runs.
+    private func mayEnd(_ tabID: UUID, _ closing: ClosingTab) -> Bool {
         guard let page = existingPage(tabID), !page.isClosed, page.status.failure == nil, page.webView.url != nil else { return true }
-        guard closingTabs[tabID] == nil else { return false } // already being asked
-        if closeAsker(page.webView) { return true }
-        waitForClose(tabID)
+        if leaveQuestions.contains(tabID) {
+            // The question is up already, perhaps behind another tab or window: show it. Its answer settles this close too.
+            replaceClosing(tabID, with: closing)
+            if closing.isUserClose { events?.showForLeaving(tabID: tabID) }
+            return false
+        }
+        // Any other dialog blocks the page's script, so it can't be asked; the dialog is dropped with the page.
+        if hasPendingDialog(tabID) { return true }
+        // Already being asked: its answer settles the newer request too.
+        if closingTabs[tabID] == nil, closeAsker(page.webView) { return true }
+        waitForClose(closing, tabID)
         return false
     }
 
-    /// Whether the user asked to close this tab and its page hasn't agreed yet.
-    public func isClosing(_ tabID: UUID) -> Bool { closingTabs[tabID] != nil }
+    /// Whether the user is closing the tab and its page hasn't agreed yet.
+    func isClosing(_ tabID: UUID) -> Bool { closingTabs[tabID]?.isUserClose ?? false }
+
+    /// Drops what waits for the page, telling it so.
+    func replaceClosing(_ tabID: UUID, with new: ClosingTab?) {
+        let old = closingTabs[tabID]
+        closingTabs[tabID] = new
+        old?.declined()
+    }
+
+    /// WebKit reports the page closed: runs what the user asked for. False when the user asked for nothing (the page closed itself).
+    func finishClosing(_ tabID: UUID) -> Bool {
+        guard let closing = closingTabs.removeValue(forKey: tabID) else { return false }
+        closing.proceed()
+        return true
+    }
 
     /// "Leave this page?" was answered. Staying ends the close; leaving gives WebKit another `closeLimit` to report it.
     func leaveAnswered(_ tabID: UUID, leave: Bool) {
-        guard closingTabs[tabID] != nil else { return }
-        if leave { waitForClose(tabID) } else { closingTabs[tabID] = nil }
+        leaveQuestions.remove(tabID)
+        guard let closing = closingTabs[tabID] else { return }
+        if leave { arm(closing, tabID) } else { replaceClosing(tabID, with: nil) }
     }
 
-    private func waitForClose(_ tabID: UUID) {
-        let token = UUID()
-        closingTabs[tabID] = token
+    private func waitForClose(_ closing: ClosingTab, _ tabID: UUID) {
+        replaceClosing(tabID, with: closing)
+        arm(closing, tabID)
+    }
+
+    /// Starts the wait (again).
+    private func arm(_ closing: ClosingTab, _ tabID: UUID) {
+        var current = closing
+        current.token = UUID()
+        closingTabs[tabID] = current
+        let token = current.token
         let limit = closeLimit
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: limit)
-            // A question on screen, or waiting for its tab to be shown, has all the time it needs.
-            guard let self, self.closingTabs[tabID] == token, !self.hasPendingDialog(tabID) else { return }
-            self.closingTabs[tabID] = nil
-            self.events?.closePage(tabID)
+            // A question on screen has all the time it needs.
+            guard let self, self.closingTabs[tabID]?.token == token, !self.leaveQuestions.contains(tabID) else { return }
+            _ = self.finishClosing(tabID)
         }
     }
 }

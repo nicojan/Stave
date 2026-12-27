@@ -27,7 +27,7 @@ Behaviour only; no code was copied from any project.
 | Sound waits for a click | Safari, Firefox, DuckDuckGo | public `mediaTypesRequiringUserActionForPlayback`; Settings ▸ General turns it off, for pages opened afterwards |
 | `https` first, `http` when that fails | Safari, DuckDuckGo, Chrome | public `preferredHTTPSNavigationPolicy` (macOS 15.2+), only for public names on the standard port |
 | Speaker on a tab, click to mute | every browser | private `_isPlayingAudio` and `_setPageMuted:`; no shortcut, since Firefox's ⌃M is New Slide in Google Slides |
-| "Leave this page?" for unsaved work | every browser | private `_tryClose` and the `beforeunload` UI delegate call |
+| "Leave this page?" for unsaved work | every browser | private `_tryClose` and the `beforeunload` UI delegate call. Measured: WebKit doesn't ask when a page goes to another site, so Stave asks before allowing that navigation |
 | A hidden tab with typed, unsent text stays loaded | Chrome | a script in its own world that answers yes or no |
 | Copy an address without tracking | Firefox, Brave | Stave's own short list of parameters |
 
@@ -42,5 +42,5 @@ Every private piece is behind a check that it exists; without it the feature is 
 
 ## Known limits
 
-- Typing an address, or quitting or closing a window, over a page with unsaved work does not ask. WebKit asks only when the page itself, a reload or a tab close would leave it.
+- Quitting, closing a window and deleting a workspace, a profile or a pop-up's opener don't ask about unsaved work. Closing, removing or resetting a tab, closing a pop-up, reloading, a link and a typed address do.
 - Text typed inside a frame of a page (an embedded form) doesn't keep a hidden tab loaded; text typed in the page itself does.

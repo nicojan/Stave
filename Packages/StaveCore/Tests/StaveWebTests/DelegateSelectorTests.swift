@@ -34,6 +34,8 @@ extension WebKitTests.PageDelegateTests {
         "_webView:didAttachLocalInspector:",
         // WebKit's private UI delegate: "Leave this page?" for unsaved work
         "_webView:runBeforeUnloadConfirmPanelWithMessage:initiatedByFrame:completionHandler:",
+        // ... and a two-finger swipe beginning
+        "_webViewDidBeginNavigationGesture:",
         // Downloads
         "download:decideDestinationUsingResponse:suggestedFilename:completionHandler:",
         "downloadDidFinish:",

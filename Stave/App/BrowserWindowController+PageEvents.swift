@@ -128,11 +128,15 @@ extension BrowserWindowController: PageEvents {
         await environment.pageQuestions.prompt(pageHost: environment.pageHost, tabID: tabID, origin: origin, message: message, defaultText: defaultText)
     }
 
-    /// "Leave this page?" on the window showing the tab. A tab the user is closing from the sidebar is shown first, as in Chrome, so the question
-    /// isn't left waiting behind another tab.
-    func confirmLeave(tabID: UUID, origin: String?) async -> Bool {
-        if environment.pageHost.isClosing(tabID), model.selectedTabID != tabID { model.select(tabID) }
-        return await environment.pageQuestions.confirmLeave(pageHost: environment.pageHost, tabID: tabID, origin: origin)
+    func confirmLeave(tabID: UUID, origin: String?, byUser: Bool) async -> Bool {
+        await environment.pageQuestions.confirmLeave(pageHost: environment.pageHost, tabID: tabID, origin: origin, byUser: byUser)
+    }
+
+    /// As in Chrome, a tab closed from the sidebar is shown when its page asks, in the front window, so the question isn't left waiting.
+    func showForLeaving(tabID: UUID) {
+        if model.selectedTabID != tabID, model.holds(tabID) { model.select(tabID, keepsKeyboard: true) }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
     }
 
     func chooseFiles(tabID: UUID, allowsMultiple: Bool, allowsDirectories: Bool) async -> [URL]? {

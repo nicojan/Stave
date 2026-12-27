@@ -90,6 +90,11 @@ final class PopupWindowController: NSObject, NSWindowDelegate {
 
     // MARK: - NSWindowDelegate
 
+    /// The user closes the pop-up (its red button, ⌘W): its page may hold unsaved work, such as a mail being written, and is asked first.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        pageHost.mayClose(id) { [weak self] in self?.close() }
+    }
+
     func windowWillClose(_ notification: Notification) {
         guard !isClosed else { return }
         isClosed = true

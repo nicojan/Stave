@@ -46,7 +46,10 @@ final class PageEventsRouter: PageEvents {
         let all = controllers()
         if let owner = environment.livePages.owner(of: tabID), let found = all.first(where: { $0.model.windowID == owner }) { return found }
         let profileID = environment.pageHost.existingPage(tabID)?.siteSettingsProfileID
-        let candidates = all.filter { profileID == nil || $0.model.snapshot.profile.id == profileID }
+        let sameProfile = all.filter { profileID == nil || $0.model.snapshot.profile.id == profileID }
+        // A tab no window shows belongs best in a window whose sidebar lists it.
+        let listing = sameProfile.filter { $0.model.holds(tabID) }
+        let candidates = listing.isEmpty ? sameProfile : listing
         for window in NSApp.orderedWindows {
             if let found = candidates.first(where: { $0.window === window }) { return found }
         }
@@ -167,14 +170,19 @@ final class PageEventsRouter: PageEvents {
         await environment.pageQuestions.prompt(pageHost: environment.pageHost, tabID: tabID, origin: origin, message: message, defaultText: defaultText)
     }
 
-    /// The window that owns the tab shows it first when the user is closing it; a pop-up asks on its own window.
-    func confirmLeave(tabID: UUID, origin: String?) async -> Bool {
-        if let owner = privateController(for: tabID) {
-            if environment.pageHost.isClosing(tabID) { owner.model.select(tabID) }
-        } else if popups.popup(tabID) == nil, let owner = controller(for: tabID) {
-            return await owner.confirmLeave(tabID: tabID, origin: origin)
+    func confirmLeave(tabID: UUID, origin: String?, byUser: Bool) async -> Bool {
+        await environment.pageQuestions.confirmLeave(pageHost: environment.pageHost, tabID: tabID, origin: origin, byUser: byUser)
+    }
+
+    func showForLeaving(tabID: UUID) {
+        if let popup = popups.popup(tabID) {
+            popup.window.makeKeyAndOrderFront(nil)
+        } else if let owner = privateController(for: tabID) {
+            owner.model.select(tabID)
+            owner.window.makeKeyAndOrderFront(nil)
+        } else {
+            controller(for: tabID)?.showForLeaving(tabID: tabID)
         }
-        return await environment.pageQuestions.confirmLeave(pageHost: environment.pageHost, tabID: tabID, origin: origin)
     }
 
     func chooseFiles(tabID: UUID, allowsMultiple: Bool, allowsDirectories: Bool) async -> [URL]? {
