@@ -58,22 +58,25 @@ extension PageHost {
     ///
     /// The user can go on working while a question waits: open a tab, type in one that had nothing to ask. So `pages` is read again after every
     /// round that showed a question or waited for a slow page, and the round is repeated until one does neither. Only a page the user chose to
-    /// leave, or one that had to be waited for, isn't asked twice.
+    /// leave isn't asked twice; one that had to be waited for is asked again only after a question, which can be up for minutes.
     public func pagesAgreeToEnd(_ pages: @MainActor () -> [UUID]) async -> Bool {
-        var left: Set<UUID> = []
+        var left: Set<UUID> = [], slow: Set<UUID> = []
         while true {
-            var tookTime = false
-            for id in pages() where !left.contains(id) && existingPage(id) != nil {
+            var showedQuestion = false, waited = false
+            for id in pages() where !left.contains(id) && !slow.contains(id) && existingPage(id) != nil {
                 await dropOtherDialogs(id)
                 chosenToLeave.remove(id)
                 let asked = ContinuousClock.now
                 guard await agrees(id, isUserClose: true) else { return false }
-                if chosenToLeave.remove(id) != nil || ContinuousClock.now - asked > .milliseconds(500) {
+                if chosenToLeave.remove(id) != nil {
                     left.insert(id)
-                    tookTime = true
+                    showedQuestion = true
+                } else if ContinuousClock.now - asked > .milliseconds(500) {
+                    slow.insert(id)
+                    waited = true
                 }
             }
-            if !tookTime { return true }
+            if showedQuestion { slow = [] } else if !waited { return true }
         }
     }
 

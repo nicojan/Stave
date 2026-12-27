@@ -296,6 +296,21 @@ extension WebKitTests.PageDelegateTests {
         }
         #expect(await host.pagesAgreeToEnd { [quick, slow] })
         #expect(asked == [quick, slow, quick])
+
+        // The slow page comes first, and the user types in it while the other one's question is up: it is asked again.
+        asked = []
+        var hasAsked = false
+        host.closeAsker = { webView in
+            let id = host.existingPage(quick)?.webView === webView ? quick : slow
+            asked.append(id)
+            guard id == quick, !hasAsked else { return false }
+            hasAsked = true
+            host.leaveQuestions.insert(id)
+            Task { @MainActor in host.leaveAnswered(id, leave: true) }
+            return false
+        }
+        #expect(await host.pagesAgreeToEnd { [slow, quick] })
+        #expect(asked == [slow, quick, slow])
     }
 
     /// WebKit gives a page 50 ms to answer and then reports it closed. A page that is asleep or busy for longer still gets to ask.
