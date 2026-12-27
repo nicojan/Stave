@@ -48,6 +48,11 @@ extension PageHost {
     /// True: go ahead, and neither of `closing`'s closures runs.
     private func mayEnd(_ tabID: UUID, _ closing: ClosingTab) -> Bool {
         guard let page = existingPage(tabID), !page.isClosed, page.status.failure == nil, page.webView.url != nil else { return true }
+        // The user's close stands: the page can't replace it by going somewhere else meanwhile.
+        if !closing.isUserClose, isClosing(tabID) {
+            closing.declined()
+            return false
+        }
         if leaveQuestions.contains(tabID) {
             // The question is up already, perhaps behind another tab or window: show it. Its answer settles this close too.
             replaceClosing(tabID, with: closing)
@@ -57,7 +62,10 @@ extension PageHost {
         // Any other dialog blocks the page's script, so it can't be asked; the dialog is dropped with the page.
         if hasPendingDialog(tabID) { return true }
         // Already being asked: its answer settles the newer request too.
-        if closingTabs[tabID] == nil, closeAsker(page.webView) { return true }
+        if closingTabs[tabID] == nil {
+            if closeAsker(page.webView) { return true }
+            if !closing.isUserClose { leavesToReport.insert(tabID) }
+        }
         waitForClose(closing, tabID)
         return false
     }
@@ -72,8 +80,14 @@ extension PageHost {
         old?.declined()
     }
 
-    /// WebKit reports the page closed: runs what the user asked for. False when the user asked for nothing (the page closed itself).
-    func finishClosing(_ tabID: UUID) -> Bool {
+    /// WebKit reports the page closed: runs what was asked for. False when nothing was (the page closed itself). A page asked about going to
+    /// another site may report late, after the wait ran out and it went: that is no wish to close the tab.
+    func pageReportedClose(_ tabID: UUID) -> Bool {
+        let wasLeaving = leavesToReport.remove(tabID) != nil
+        return finishClosing(tabID) || wasLeaving
+    }
+
+    private func finishClosing(_ tabID: UUID) -> Bool {
         guard let closing = closingTabs.removeValue(forKey: tabID) else { return false }
         closing.proceed()
         return true
@@ -82,6 +96,7 @@ extension PageHost {
     /// "Leave this page?" was answered. Staying ends the close; leaving gives WebKit another `closeLimit` to report it.
     func leaveAnswered(_ tabID: UUID, leave: Bool) {
         leaveQuestions.remove(tabID)
+        if !leave { leavesToReport.remove(tabID) }
         guard let closing = closingTabs[tabID] else { return }
         if leave { arm(closing, tabID) } else { replaceClosing(tabID, with: nil) }
     }

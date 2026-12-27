@@ -85,7 +85,7 @@ public final class BrowserWindowModel: CommandBarWindow {
 
     @ObservationIgnored private let store: OrganizationStore
     @ObservationIgnored private let revision: StoreRevision
-    @ObservationIgnored private let livePages: LivePageRegistry
+    @ObservationIgnored let livePages: LivePageRegistry
     @ObservationIgnored private let base: WindowState
     @ObservationIgnored private var profileID: UUID
     @ObservationIgnored private var workspaceID: UUID

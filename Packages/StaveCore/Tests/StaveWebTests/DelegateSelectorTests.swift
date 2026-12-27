@@ -36,6 +36,7 @@ extension WebKitTests.PageDelegateTests {
         "_webView:runBeforeUnloadConfirmPanelWithMessage:initiatedByFrame:completionHandler:",
         // ... and a two-finger swipe beginning
         "_webViewDidBeginNavigationGesture:",
+        "_webViewWillEndNavigationGesture:withNavigationToBackForwardListItem:",
         // Downloads
         "download:decideDestinationUsingResponse:suggestedFilename:completionHandler:",
         "downloadDidFinish:",

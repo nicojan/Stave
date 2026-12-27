@@ -157,6 +157,8 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
     var allowedFrameHosts: [String] = []
     /// A main-frame navigation was allowed and has neither committed nor failed.
     var mainFrameProvisional = false
+    /// How many main-frame navigations were allowed: a new value is a newer one.
+    private(set) var allowedCount = 0
     /// WebKit started that navigation (or followed its redirect): `pendingURL`'s host may ask for credentials meanwhile. One that was allowed
     /// but stopped before it started gets no callback at all, so being allowed is not enough.
     var mainFrameStarted = false
@@ -275,10 +277,11 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
         let request = NavigationRequest(navigationAction)
         var policy = decide(request)
         if policy == .allow, leavesForAnotherSite(request), let host {
+            let allowed = allowedCount
             if await host.mayLeave(tabID) {
                 agreedToLeave = Date()
             } else {
-                stayed()
+                stayed(from: allowed)
                 policy = .cancel
             }
         }
@@ -292,7 +295,7 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
 
     /// When the user (or a page with nothing to ask) agreed to the navigation now under way: its redirects, and WebKit's own question where it
     /// does ask, are not asked about again.
-    private var agreedToLeave: Date?
+    var agreedToLeave: Date?
     private static let agreementLifetime: TimeInterval = 10
     var hasAgreedToLeave: Bool { agreedToLeave.map { Date().timeIntervalSince($0) < Self.agreementLifetime } ?? false }
 
@@ -421,6 +424,7 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
         pendingURL = URL(string: url)
         mainFrameProvisional = true
         mainFrameStarted = false
+        allowedCount += 1
         provisionalNavigation = nil
         host?.updateBlocking(for: page, navigatingTo: url)
         // Set for what the navigation sends. On macOS 15 and 26 the first request of a page-started navigation is built before this runs and
@@ -462,6 +466,7 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
         provisionalNavigation = nil
         superseded = nil
         agreedToLeave = nil
+        host?.leavesToReport.remove(tabID)
         allowedFrameHosts = []
         // Zoom follows the committed site, or goes back to 100 % (decision 12), so it never leaks to another site.
         if let page { host?.applyStoredZoom(to: page) }
@@ -476,8 +481,9 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
 
     /// The user chose to stay on a page that was leaving. The navigation was allowed but never started, which WebKit reports to nobody, so the
     /// other site's content blocking and agent come off here.
-    func stayed() {
-        guard mainFrameProvisional, !mainFrameStarted, let page, !page.isClosed else { return }
+    /// Only while the navigation allowed as number `allowed` is still the latest: one that replaced it keeps its own settings.
+    func stayed(from allowed: Int) {
+        guard allowed == allowedCount, mainFrameProvisional, !mainFrameStarted, let page, !page.isClosed else { return }
         mainFrameProvisional = false
         provisionalNavigation = nil
         restoreCommittedSite(page: page)

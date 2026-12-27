@@ -7,12 +7,13 @@ enum TypedText {
     static let world = WKContentWorld.world(name: "StaveTypedText")
 
     /// Remembers the fields the user (never a script) typed in. A field counts while it is still in the page and still holds something, so a
-    /// chat box emptied by sending its message no longer does.
+    /// chat box emptied by sending its message no longer does. Choices and search boxes don't count: they are no work to lose, and most pages keep
+    /// them filled.
     private static let script = """
     (() => { const fields = new Set(); addEventListener('input', (e) => { if (e.isTrusted) fields.add(e.composedPath()[0]); }, true);
       globalThis.staveHoldsTypedText = () => { for (const f of fields) {
         if (!f.isConnected) { fields.delete(f); continue; }
-        if (!['checkbox', 'radio', 'range', 'color'].includes(f.type) && String(f.value ?? f.textContent ?? '').trim()) return true;
+        if (!['checkbox', 'radio', 'range', 'color', 'search', 'select-one', 'select-multiple'].includes(f.type) && String(f.value ?? f.textContent ?? '').trim()) return true;
       } return false; };
     })();
     """

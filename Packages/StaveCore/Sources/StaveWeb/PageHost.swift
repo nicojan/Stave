@@ -86,6 +86,8 @@ public final class PageHost {
     /// The tabs the user is closing whose page hasn't agreed yet, and those with "Leave this page?" up or waiting (`PageHost+Closing`).
     @ObservationIgnored var closingTabs: [UUID: ClosingTab] = [:]
     @ObservationIgnored var leaveQuestions: Set<UUID> = []
+    /// The tabs whose page was asked about going to another site and hasn't reported back; a new document or the page's end clears it.
+    @ObservationIgnored var leavesToReport: Set<UUID> = []
     /// Seams for tests: asks WebKit to close a page (true: nothing to wait for), and how long it may take to answer.
     @ObservationIgnored var closeAsker: @MainActor (WKWebView) -> Bool = PageHost.tryClose
     @ObservationIgnored var closeLimit: Duration = .seconds(1)
@@ -215,6 +217,7 @@ public final class PageHost {
     public func unload(_ tabID: UUID) {
         replaceClosing(tabID, with: nil)
         leaveQuestions.remove(tabID)
+        leavesToReport.remove(tabID)
         guard let page = pages.removeValue(forKey: tabID) else { return }
         events?.cancelWaitingQuestions(tabID: tabID)
         delegates[tabID]?.refuseWaitingDownloads()
@@ -231,6 +234,7 @@ public final class PageHost {
     public func close(_ tabID: UUID, keepsMute: Bool = false) {
         if !keepsMute { mutedTabs.remove(tabID) }
         leaveQuestions.remove(tabID)
+        leavesToReport.remove(tabID)
         replaceClosing(tabID, with: nil)
         dropSnapshot(tabID)
         snapshotTokens[tabID] = nil

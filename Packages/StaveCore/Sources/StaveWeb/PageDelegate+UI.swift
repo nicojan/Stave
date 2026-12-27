@@ -58,14 +58,20 @@ extension PageDelegate {
     /// Only the tab's current page: one already unloaded (its delegate outlives it briefly) must not close the page that replaced it.
     public func webViewDidClose(_ webView: WKWebView) {
         guard let page, isOpen, let host, host.existingPage(tabID) === page else { return }
-        if !host.finishClosing(tabID) { events?.closePage(tabID) }
+        if !host.pageReportedClose(tabID) { events?.closePage(tabID) }
     }
 
     /// WebKit's private call as a two-finger swipe back or forward begins: the user acting on the page, as the Back command is. Without it a
     /// restored page swiped back would record no visit and hold back its downloads.
     @objc(_webViewDidBeginNavigationGesture:)
     public func webViewDidBeginNavigationGesture(_ webView: WKWebView) {
-        page?.userActed()
+        page?.userNavigated()
+    }
+
+    /// The fingers lift and the page is about to go back or forward: however long the swipe took, the user is the one leaving.
+    @objc(_webViewWillEndNavigationGesture:withNavigationToBackForwardListItem:)
+    public func webViewWillEndNavigationGesture(_ webView: WKWebView, item: WKBackForwardListItem?) {
+        page?.userNavigated()
     }
 
     // MARK: JavaScript panels
@@ -99,14 +105,17 @@ extension PageDelegate {
         if hasAgreedToLeave { return completionHandler(true) }
         let origin = Self.dialogOrigin(of: frame)
         let isClosing = host.isClosing(tabID)
+        let allowed = allowedCount
         host.leaveQuestions.insert(tabID)
         pendingDialogs += 1
         if isClosing { events.showForLeaving(tabID: tabID) }
         Task { @MainActor in
             let leave = await events.confirmLeave(tabID: tabID, origin: origin, byUser: isClosing || page.userJustLoaded)
             pendingDialogs -= 1
+            // WebKit's own question about a navigation: a redirect of it to another site isn't asked about again.
+            if leave, !host.isClosing(tabID) { agreedToLeave = Date() }
             if host.existingPage(tabID) === page { host.leaveAnswered(tabID, leave: leave) }
-            if !leave { stayed() }
+            if !leave { stayed(from: allowed) }
             completionHandler(leave)
         }
     }

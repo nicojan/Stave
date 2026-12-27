@@ -160,6 +160,66 @@ extension WebKitTests.PageDelegateTests {
         try await settle { page.status.committedURL == server.url("/next") }
         #expect(page.status.committedURL == server.url("/next"))
         #expect(events.leaveQuestions == 2)
+        #expect(events.closed.isEmpty, "leaving is not closing")
+    }
+
+    /// The page answers only after the wait ran out and the navigation went ahead: its late report doesn't close the tab. A page that really
+    /// closes itself still does.
+    @Test func aLateAnswerAboutLeavingDoesNotCloseTheTab() async throws {
+        let host = makeHost()
+        let events = FakeEvents()
+        host.events = events
+        let (page, window) = try await editedPage(on: host)
+        defer { window.close(); host.close(page.tabID) }
+        host.closeAsker = { _ in false }
+        host.closeLimit = .milliseconds(50)
+        #expect(await host.mayLeave(page.tabID))
+        let delegate = try delegate(of: page)
+        delegate.webViewDidClose(page.webView)
+        #expect(events.closed.isEmpty)
+        delegate.webViewDidClose(page.webView)
+        #expect(events.closed == [page.tabID])
+    }
+
+    /// ⌘W stands: the page can't swap the user's close for a navigation of its own.
+    @Test func aPageCannotReplaceTheUsersClose() async throws {
+        let host = makeHost()
+        let (page, window) = try await editedPage(on: host)
+        defer { window.close(); host.close(page.tabID) }
+        host.closeAsker = { _ in false }
+        host.closeLimit = .milliseconds(150)
+        var closed = 0
+        #expect(!host.mayClose(page.tabID) { closed += 1 })
+        #expect(await !host.mayLeave(page.tabID))
+        try await settle { closed > 0 }
+        #expect(closed == 1)
+    }
+
+    /// Staying ends only the navigation asked about: a newer one keeps its own state.
+    @Test func stayingLeavesANewerNavigationAlone() throws {
+        let host = makeHost()
+        let page = host.page(for: request(), writer: writer)
+        defer { host.close(page.tabID) }
+        let delegate = try delegate(of: page)
+        _ = delegate.decide(NavigationRequest("https://b.example/"))
+        let first = delegate.allowedCount
+        _ = delegate.decide(NavigationRequest("https://c.example/"))
+        delegate.stayed(from: first)
+        #expect(delegate.mainFrameProvisional)
+        delegate.stayed(from: delegate.allowedCount)
+        #expect(!delegate.mainFrameProvisional)
+    }
+
+    /// Back is the user leaving, so its question is always asked, whatever the page did before.
+    @Test func goingBackIsTheUserLeaving() throws {
+        let host = makeHost()
+        let page = host.page(for: request(), writer: writer)
+        defer { host.close(page.tabID) }
+        #expect(!page.userJustLoaded)
+        _ = page.webView.goBack()
+        #expect(page.userJustLoaded)
+        clock.date += PageHost.userLoadWindow + 1
+        #expect(!page.userJustLoaded)
     }
 
     /// The user closes the tab while the page's own question about going elsewhere is up: the answer closes the tab, and the other navigation

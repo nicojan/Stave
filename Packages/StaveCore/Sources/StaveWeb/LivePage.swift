@@ -200,6 +200,7 @@ public final class LivePage {
             isPlayingAudio = playing
         }
         (webView as? PageWebView)?.onUserAction = { [weak self] in self?.userActed() }
+        (webView as? PageWebView)?.onUserNavigation = { [weak self] in self?.userNavigated() }
         (webView as? PageWebView)?.onUserReload = { [weak self] in self?.userStartedLoad() }
     }
 
@@ -212,8 +213,14 @@ public final class LivePage {
     /// The user reloaded the page or entered an address for it, which also counts as acting on it. The app calls it for a user command that
     /// loads the page without `reload()` (Reload after a failed first load).
     public func userStartedLoad() {
-        userActed()
+        userNavigated()
         userLoadCount += 1
+    }
+
+    /// The user went back or forward (or, above, loaded something), which also counts as acting on the page. If it has unsaved work, the
+    /// question about leaving is theirs, not the page's.
+    func userNavigated() {
+        userActed()
         userLoadedAt = now()
     }
 

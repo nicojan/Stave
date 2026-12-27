@@ -5,7 +5,12 @@ extension BrowserWindowModel {
     /// agrees. Returns whether it closed now.
     @discardableResult
     public func requestClose(_ id: UUID) -> Bool {
-        whenPageAgrees(id) { $0.close(id) }
+        // A pinned tab or Essential on screen in another window keeps its page there, so there is nothing to ask about.
+        if let owner = livePages.owner(of: id), owner != windowID, !snapshot.regular.contains(where: { $0.id == id }) {
+            close(id)
+            return true
+        }
+        return whenPageAgrees(id) { $0.close(id) }
     }
 
     /// Runs `act`, which ends the tab's page, now or once the page (and the user) agree. Returns whether it ran now.
