@@ -42,9 +42,11 @@ public enum OpenedFile {
         htmlExtensions.contains(url.pathExtension.lowercased())
     }
 
-    /// The file a drop on a window opens (decision 6): its first HTML file; nil when it carries none, so the drop does nothing.
-    public static func firstHTML(_ urls: [URL]) -> URL? {
-        urls.first { $0.isFileURL && isHTML($0) }
+    /// The file a drop on a window opens (decision 6): its first HTML file, else its first file, whose tab says that Stave can't open it, as
+    /// for a file from another app. Nil when the drop carries no file.
+    public static func dropped(_ urls: [URL]) -> URL? {
+        let files = urls.filter(\.isFileURL)
+        return files.first(where: isHTML) ?? files.first
     }
 
     private static func realPath(_ path: String) -> String? {

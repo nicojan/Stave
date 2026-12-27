@@ -40,10 +40,10 @@ final class SidebarDragState {
         openDroppedFile != nil && livePayload == nil && info.hasItemsConforming(to: [.fileURL])
     }
 
-    /// Opens the drop's first HTML file (`FileDrop`). False when there is nothing to open.
+    /// Opens the drop's file (`FileDrop`). False when there is nothing to open.
     func openFileDrop(_ info: DropInfo) -> Bool {
         guard let open = openDroppedFile else { return false }
-        return FileDrop.openFirstHTML(info.itemProviders(for: [.fileURL]), open: open)
+        return FileDrop.openDropped(info.itemProviders(for: [.fileURL]), open: open)
     }
 
     /// True while a tab or folder row is dragged (not a workspace button).

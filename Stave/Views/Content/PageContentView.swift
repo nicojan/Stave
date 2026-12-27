@@ -148,8 +148,8 @@ struct ElsewhereView: View {
 /// targets take a file drag from another app (`SidebarDragState.openDroppedFile`); `fileDrop` on the window's root view catches the rest.
 @MainActor
 enum FileDrop {
-    /// Reads every dropped file URL and opens the first HTML file (`OpenedFile.firstHTML`). A drop with no file URL is not taken.
-    static func openFirstHTML(_ providers: [NSItemProvider], open: @escaping @MainActor @Sendable (URL) -> Void) -> Bool {
+    /// Reads every dropped file URL and opens one (`OpenedFile.dropped`). A drop with no file URL is not taken.
+    static func openDropped(_ providers: [NSItemProvider], open: @escaping @MainActor @Sendable (URL) -> Void) -> Bool {
         let files = providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) }
         guard !files.isEmpty else { return false }
         let collected = Collected(count: files.count, open: open)
@@ -176,7 +176,7 @@ enum FileDrop {
         func add(_ url: URL?, at index: Int) {
             urls[index] = url
             answered += 1
-            guard answered == urls.count, let file = OpenedFile.firstHTML(urls.compactMap { $0 }) else { return }
+            guard answered == urls.count, let file = OpenedFile.dropped(urls.compactMap { $0 }) else { return }
             open(file)
         }
     }
@@ -187,7 +187,7 @@ extension View {
     func fileDrop(_ open: (@MainActor @Sendable (URL) -> Void)?) -> some View {
         onDrop(of: [.fileURL], isTargeted: nil) { providers in
             guard let open else { return false }
-            return FileDrop.openFirstHTML(providers, open: open)
+            return FileDrop.openDropped(providers, open: open)
         }
     }
 }
