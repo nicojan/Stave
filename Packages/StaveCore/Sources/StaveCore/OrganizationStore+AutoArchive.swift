@@ -47,12 +47,21 @@ extension OrganizationStore {
 
     /// Reads both clocks through the guard. After a wall clock jump forward, every tab looks old, so the enable time is moved to the new
     /// reading: each tab then gets a full limit from now, however many checks follow. A failed write is logged; the check is skipped anyway.
-    public func checkClock(_ clockGuard: inout ClockJumpGuard, wall: Date, instant: ContinuousClock.Instant) -> ClockJumpGuard.Verdict {
+    ///
+    /// `reading` is stored for the next launch, whose first check measures from it: a clock changed while Stave was quit is a jump too.
+    public func checkClock(
+        _ clockGuard: inout ClockJumpGuard, wall: Date, instant: ContinuousClock.Instant, reading: ClockReading? = nil
+    ) -> ClockJumpGuard.Verdict {
+        if let reading { clockGuard.resume(from: (try? setting(SettingKeys.autoArchiveClock)) ?? nil, now: reading, instant: instant) }
         let verdict = clockGuard.verdict(wall: wall, instant: instant)
         if verdict == .skip(.wallClockJumpedForward) {
             do { try setSetting(SettingKeys.autoArchiveEnabledAt, wall) } catch {
                 NSLog("Stave: could not restart the idle count after a clock jump: \(error)")
+                return verdict // the old reading stays, so the next launch sees the jump again
             }
+        }
+        if let reading {
+            do { try setSetting(SettingKeys.autoArchiveClock, reading) } catch { NSLog("Stave: could not keep the clock reading: \(error)") }
         }
         return verdict
     }

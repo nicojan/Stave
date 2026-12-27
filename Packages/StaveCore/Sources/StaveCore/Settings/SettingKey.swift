@@ -29,6 +29,8 @@ public enum SettingKeys {
     /// When "Archive idle tabs after" last changed from Never to a limit; nil before that. A tab's idle time never starts before this, so
     /// turning the setting on does not archive everything that was already old.
     public static let autoArchiveEnabledAt = SettingKey<Date?>(name: "autoArchiveEnabledAt", defaultValue: nil)
+    /// The clocks at the last idle-tab check, so that a clock changed while Stave was quit is noticed at the next launch.
+    public static let autoArchiveClock = SettingKey<ClockReading?>(name: "autoArchiveClock", defaultValue: nil)
     /// Website data stores of deleted profiles and containers that are not yet removed from disk (H2). Written in the transaction that deletes
     /// the rows and trimmed one ID at a time after each removal succeeds; the next launch retries what is left.
     public static let pendingStoreRemovals = SettingKey<[UUID]>(name: "pendingStoreRemovals", defaultValue: [])

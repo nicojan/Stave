@@ -202,7 +202,7 @@ import Testing
         #expect(BackupPolicy.copy(fromFileName: copyName)?.kind == .premigration)
         let copy = try readOnlyQueue(backups.appendingPathComponent(copyName))
         let (applied, profiles) = try copy.read { db in
-            (try String.fetchAll(db, sql: "SELECT identifier FROM grdb_migrations"),
+            (try String.fetchAll(db, sql: "SELECT identifier FROM grdb_migrations ORDER BY rowid"),
              try Profile.fetchAll(db).map(\.name))
         }
         try copy.close()
@@ -307,6 +307,27 @@ import Testing
         #expect(cause(.SQLITE_CORRUPT) == .checkFailed)
         #expect(cause(.SQLITE_NOTADB) == .checkFailed)
         guard case .copyFailed? = cause(.SQLITE_IOERR) else { Issue.record("a read error lost its cause"); return }
+    }
+
+    /// SQLite can report a full disk as a failed write or open. With too little room left it is called a full disk; with room, it keeps its cause.
+    @Test func aFullDiskReportedAsAnotherErrorIsNamed() throws {
+        let (database, file) = try makeTempDatabase()
+        func cause(_ code: ResultCode, free: Int64?) -> BackupError? {
+            do {
+                _ = try DatabaseBackups.copy(
+                    from: database.writer, to: backupsFolder(beside: file), kind: .regular, excludedTables: [], now: fixedNow,
+                    verify: { _ in throw DatabaseError(resultCode: code) }, freeSpace: { _ in free }
+                )
+                return nil
+            } catch { return error as? BackupError }
+        }
+        #expect(cause(.SQLITE_IOERR, free: 4096) == .diskFull)
+        #expect(cause(.SQLITE_CANTOPEN, free: 0) == .diskFull)
+        #expect(cause(.SQLITE_CORRUPT, free: 0) == .checkFailed)
+        for free in [Int64.max / 4, nil] {
+            guard case .copyFailed? = cause(.SQLITE_IOERR, free: free) else { Issue.record("called a full disk with \(String(describing: free)) free"); return }
+        }
+        #expect(try #require(DatabaseBackups.freeSpace(file.deletingLastPathComponent())) > 0)
     }
 
     /// Damage past the first page opens fine and is met only while the copy is made: `copy` itself must call it damage.

@@ -52,7 +52,7 @@ final class AutoArchiveTimer {
     private func check() async {
         // Every tick reads both clocks, whatever the setting says, so the reference is never old.
         let now = Date()
-        if case .skip(let reason) = environment.store.checkClock(&clockGuard, wall: now, instant: ContinuousClock.now) {
+        if case .skip(let reason) = environment.store.checkClock(&clockGuard, wall: now, instant: ContinuousClock.now, reading: .current(wall: now)) {
             NSLog("Stave: the clock jumped (\(reason)); skipping this idle-tab check")
             return
         }

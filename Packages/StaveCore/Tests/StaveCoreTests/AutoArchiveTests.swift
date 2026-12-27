@@ -492,6 +492,42 @@ struct AutoArchiveTests {
         #expect(try world.archive() == 1) // a full limit after the jump it does
     }
 
+    /// The clock is moved a week ahead while Stave is quit: the first check of the next launch measures from the stored reading.
+    @Test func aClockChangedWhileQuitIsAJump() throws {
+        let world = try makeWorld()
+        _ = try world.tab("a")
+        let start = ContinuousClock.now
+        func check(_ clockGuard: inout ClockJumpGuard, boot: String = "one", uptime: TimeInterval) -> ClockJumpGuard.Verdict {
+            world.store.checkClock(
+                &clockGuard, wall: world.clock.date, instant: start.advanced(by: .seconds(uptime)),
+                reading: ClockReading(bootID: boot, wall: world.clock.date, uptime: uptime)
+            )
+        }
+        var firstRun = ClockJumpGuard()
+        #expect(check(&firstRun, uptime: 1000) == .proceed)
+        world.clock.advance(by: 7 * Self.day) // an hour passes on the clock nobody can set
+        var secondRun = ClockJumpGuard()
+        #expect(check(&secondRun, uptime: 4600) == .skip(.wallClockJumpedForward))
+        #expect(try world.archive() == 0)
+        // Quit overnight with a right clock: no jump.
+        world.clock.advance(by: 10 * Self.hour)
+        var thirdRun = ClockJumpGuard()
+        #expect(check(&thirdRun, uptime: 4600 + 10 * Self.hour) == .proceed)
+        #expect(try world.archive() == 0)
+        // After a restart of the Mac the readings can't be compared, so the check proceeds.
+        world.clock.advance(by: 7 * Self.day)
+        var fourthRun = ClockJumpGuard()
+        #expect(check(&fourthRun, boot: "two", uptime: 60) == .proceed)
+        #expect(try world.archive() == 1)
+    }
+
+    @Test func theClockReadingNamesThisStartOfTheMac() throws {
+        let first = try #require(ClockReading.current(wall: Date()))
+        let second = try #require(ClockReading.current(wall: Date()))
+        #expect(!first.bootID.isEmpty && first.bootID == second.bootID)
+        #expect(first.uptime > 0 && second.uptime >= first.uptime)
+    }
+
     // MARK: R1-2, an enable time that is missing
 
     @Test func missingEnableTimeCountsAsNowAndIsWritten() throws {

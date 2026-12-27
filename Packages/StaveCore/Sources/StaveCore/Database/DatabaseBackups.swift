@@ -121,8 +121,16 @@ public final class DatabaseBackups {
         kind: BackupKind,
         excludedTables: [String],
         now: Date,
-        verify: @Sendable (URL) throws -> Void = DatabaseBackups.quickCheck
+        verify: @Sendable (URL) throws -> Void = DatabaseBackups.quickCheck,
+        freeSpace: @Sendable (URL) -> Int64? = DatabaseBackups.freeSpace
     ) throws -> URL {
+        /// SQLite may call a full disk a failed write or open. Asked once the partial copy is gone: the copy, and VACUUM's own copy and journal,
+        /// need up to three times the data's size, so with less than that free the disk is what stopped it.
+        func cause(_ error: any Error) -> BackupError {
+            let code = (error as? DatabaseError)?.resultCode
+            guard code == .SQLITE_IOERR || code == .SQLITE_CANTOPEN, let free = freeSpace(folder), free < 3 * size(of: reader) else { return failure(error) }
+            return .diskFull
+        }
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         } catch {
@@ -133,21 +141,45 @@ public final class DatabaseBackups {
         removePartial(partial)
         do {
             try writePartial(from: reader, to: partial, excludedTables: excludedTables)
+            try flush(partial)
         } catch {
             removePartial(partial)
-            throw failure(error)
+            throw cause(error)
         }
         do {
             try verify(partial)
         } catch {
             removePartial(partial)
-            throw failure(error)
+            throw cause(error)
         }
         guard rename(partial.path, final.path) == 0 else {
             removePartial(partial)
             throw BackupError.renameFailed
         }
         return final
+    }
+
+    /// Forces the file onto the disk, so a power cut after the rename can't leave a damaged copy under a final name.
+    nonisolated private static func flush(_ file: URL) throws {
+        let descriptor = open(file.path, O_RDONLY)
+        guard descriptor >= 0 else { throw BackupError.copyFailed(String(cString: strerror(errno))) }
+        defer { close(descriptor) }
+        // Not every file system has the full flush; the plain one is the next best.
+        guard fcntl(descriptor, F_FULLFSYNC) == 0 || fsync(descriptor) == 0 else {
+            throw errno == ENOSPC ? BackupError.diskFull : .copyFailed(String(cString: strerror(errno)))
+        }
+    }
+
+    /// What is free on the folder's volume right now, without what macOS could purge.
+    nonisolated public static func freeSpace(_ folder: URL) -> Int64? {
+        (try? folder.resourceValues(forKeys: [.volumeAvailableCapacityKey]))?.volumeAvailableCapacity.map(Int64.init)
+    }
+
+    nonisolated private static func size(of reader: any DatabaseReader) -> Int64 {
+        ["", "-wal"].reduce(0) { total, suffix in
+            let size = (try? FileManager.default.attributesOfItem(atPath: reader.path + suffix))?[.size] as? NSNumber
+            return total + (size?.int64Value ?? 0)
+        }
     }
 
     /// Why writing or checking the copy failed. A full disk and damaged data are told apart from the rest, wherever SQLite found them: only

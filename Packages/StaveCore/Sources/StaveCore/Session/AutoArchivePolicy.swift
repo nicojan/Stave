@@ -115,6 +115,14 @@ public struct ClockJumpGuard: Sendable {
 
     public init() {}
 
+    /// Before the first check since launch: takes the reading the last run stored as the reference, if the Mac hasn't restarted since (`now`'s
+    /// uptime can only be compared within one start). After a restart there is no reference, and the first check proceeds.
+    public mutating func resume(from stored: ClockReading?, now: ClockReading, instant: ContinuousClock.Instant) {
+        guard lastWall == nil, let stored, stored.bootID == now.bootID, stored.uptime <= now.uptime else { return }
+        lastWall = stored.wall
+        lastInstant = instant.advanced(by: .seconds(stored.uptime - now.uptime))
+    }
+
     /// The verdict for a check at these two readings, which also become the reference for the next one. The first check has no
     /// reference and proceeds.
     public mutating func verdict(wall: Date, instant: ContinuousClock.Instant) -> Verdict {
@@ -126,5 +134,29 @@ public struct ClockJumpGuard: Sendable {
         let continuousElapsed = TimeInterval(seconds) + TimeInterval(attoseconds) / 1e18
         if wallElapsed > continuousElapsed + Self.allowedExtra { return .skip(.wallClockJumpedForward) }
         return .proceed
+    }
+}
+
+/// The wall clock beside the time since the Mac started, which nobody can set. Kept across launches (`SettingKeys.autoArchiveClock`).
+public struct ClockReading: Codable, Sendable, Equatable {
+    /// Names this start of the Mac; `uptime` means nothing in another one.
+    public let bootID: String
+    public let wall: Date
+    /// Seconds since the Mac started, sleep included.
+    public let uptime: TimeInterval
+
+    public init(bootID: String, wall: Date, uptime: TimeInterval) {
+        self.bootID = bootID; self.wall = wall; self.uptime = uptime
+    }
+
+    /// Both clocks now; nil when macOS doesn't name its start.
+    public static func current(wall: Date) -> ClockReading? {
+        var size = 0
+        guard sysctlbyname("kern.bootsessionuuid", nil, &size, nil, 0) == 0, size > 1 else { return nil }
+        var bytes = [UInt8](repeating: 0, count: size)
+        guard sysctlbyname("kern.bootsessionuuid", &bytes, &size, nil, 0) == 0 else { return nil }
+        let bootID = String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+        // CLOCK_MONOTONIC_RAW keeps counting through sleep on macOS, as `ContinuousClock` does.
+        return ClockReading(bootID: bootID, wall: wall, uptime: TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1e9)
     }
 }
