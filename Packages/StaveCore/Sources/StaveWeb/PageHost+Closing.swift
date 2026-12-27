@@ -58,12 +58,14 @@ extension PageHost {
     ///
     /// The user can go on working while a question waits: open a tab, type in one that had nothing to ask. So `pages` is read again after every
     /// round that showed a question or waited for a slow page, and the round is repeated until one does neither. Only a page the user chose to
-    /// leave isn't asked twice; one that had to be waited for is asked again only after a question, which can be up for minutes.
+    /// leave isn't asked twice; one that never answered is asked again only after a question, which can be up for minutes. Pages that are slow
+    /// every time don't hold things up for ever: after three rounds without a question it is done.
     public func pagesAgreeToEnd(_ pages: @MainActor () -> [UUID]) async -> Bool {
-        var left: Set<UUID> = [], slow: Set<UUID> = []
+        var left: Set<UUID> = [], silent: Set<UUID> = []
+        var quietRounds = 0
         while true {
             var showedQuestion = false, waited = false
-            for id in pages() where !left.contains(id) && !slow.contains(id) && existingPage(id) != nil {
+            for id in pages() where !left.contains(id) && !silent.contains(id) && existingPage(id) != nil {
                 await dropOtherDialogs(id)
                 chosenToLeave.remove(id)
                 let asked = ContinuousClock.now
@@ -71,12 +73,14 @@ extension PageHost {
                 if chosenToLeave.remove(id) != nil {
                     left.insert(id)
                     showedQuestion = true
-                } else if ContinuousClock.now - asked > .milliseconds(500) {
-                    slow.insert(id)
-                    waited = true
+                } else {
+                    let took = ContinuousClock.now - asked
+                    if took >= endLimit { silent.insert(id) }
+                    if took > .milliseconds(500) { waited = true }
                 }
             }
-            if showedQuestion { slow = [] } else if !waited { return true }
+            quietRounds = showedQuestion ? 0 : quietRounds + 1
+            if showedQuestion { silent = [] } else if !waited || quietRounds == 3 { return true }
         }
     }
 

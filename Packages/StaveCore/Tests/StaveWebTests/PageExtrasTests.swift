@@ -311,6 +311,17 @@ extension WebKitTests.PageDelegateTests {
         }
         #expect(await host.pagesAgreeToEnd { [slow, quick] })
         #expect(asked == [slow, quick, slow])
+
+        // It answers, only slowly, and every time: it is asked again, but not for ever.
+        asked = []
+        host.closeFence = { _ in try? await Task.sleep(for: .milliseconds(550)) }
+        host.endLimit = .seconds(5)
+        host.closeAsker = { webView in
+            asked.append(host.existingPage(quick)?.webView === webView ? quick : slow)
+            return false
+        }
+        #expect(await host.pagesAgreeToEnd { [slow] })
+        #expect(asked == [slow, slow, slow])
     }
 
     /// WebKit gives a page 50 ms to answer and then reports it closed. A page that is asleep or busy for longer still gets to ask.
