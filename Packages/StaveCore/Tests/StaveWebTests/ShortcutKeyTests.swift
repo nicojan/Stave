@@ -94,11 +94,10 @@ struct ShortcutKeyTests {
             window.makeFirstResponder(webView)
         }
 
-        /// Sends one press the way `NSApplication` does for a key window: the monitor, then the views, then the menus. Returns the keys the page saw.
-        func press(_ characters: String, code: UInt16, _ modifiers: ShortcutModifiers) async throws -> [String] {
+        /// Sends one press the way `NSApplication` does for a key window: the monitor, then the views, then the menus.
+        func send(_ characters: String, code: UInt16, _ modifiers: ShortcutModifiers) throws {
             target.ran = []
             hidden = []
-            _ = try await webView.evaluateJavaScript("keys = []; 1")
             time += 0.1
             var flags = Self.flags(modifiers)
             if characters == "\u{F702}" { flags.formUnion([.function, .numericPad]) } // as a real arrow key reports itself
@@ -109,6 +108,12 @@ struct ShortcutKeyTests {
             ))
             #expect(event.window === window)
             if !monitor.takes(event), !window.performKeyEquivalent(with: event) { _ = menu.performKeyEquivalent(with: event) }
+        }
+
+        /// Sends one press and returns the keys the page saw.
+        func press(_ characters: String, code: UInt16, _ modifiers: ShortcutModifiers) async throws -> [String] {
+            _ = try await webView.evaluateJavaScript("keys = []; 1")
+            try send(characters, code: code, modifiers)
             // The page answers in its own process; a script call queued after the key comes back after the key's answer.
             var seen: [String] = []
             for _ in 0..<8 {
@@ -192,6 +197,24 @@ struct ShortcutKeyTests {
         #expect(bench.target.ran == ["reload"])
         _ = try await bench.press("2", code: 19, .command)
         #expect(bench.hidden == [.selectTab(2)])
+    }
+
+    /// A page stuck in a script takes the first press and never answers; once WebKit has given up on it, every shortcut is Stave's.
+    @Test func aStuckPageLosesItsShortcuts() async throws {
+        let bench = Bench()
+        defer { bench.finish() }
+        try await bench.load(keeps: true)
+        #expect(bench.webView.answersKeys)
+        bench.webView.evaluateJavaScript("for (;;) {}") { _, _ in }
+        try bench.send("l", code: 37, .command)
+        #expect(bench.target.ran.isEmpty)
+        for _ in 0..<400 where bench.webView.answersKeys { try await Task.sleep(for: .milliseconds(25)) }
+        #expect(!bench.webView.answersKeys)
+        try bench.send("l", code: 37, .command)
+        #expect(bench.target.ran == ["openLocation"])
+        try bench.send("2", code: 19, .command)
+        #expect(bench.hidden == [.selectTab(2)])
+        bench.webView.perform(NSSelectorFromString("_killWebContentProcess"))
     }
 
     @Test func withoutThePageFocusedStaveActsAtOnce() async throws {

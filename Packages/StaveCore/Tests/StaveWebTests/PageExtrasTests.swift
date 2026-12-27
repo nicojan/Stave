@@ -55,6 +55,7 @@ extension WebKitTests.PageDelegateTests {
     /// A page with unsaved work, in a window that is never shown, clicked and typed in (WebKit asks only for a page the user has used).
     private func editedPage(on host: PageHost) async throws -> (LivePage, NSWindow) {
         let page = host.page(for: request(), writer: writer)
+        host.markShown(page.tabID, true)
         let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 300, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = page.webView
@@ -114,6 +115,40 @@ extension WebKitTests.PageDelegateTests {
         try await settle(10) { closed > 1 }
         #expect(closed == 1 && events.closed.isEmpty)
         #expect(events.leaveByUser == [true, true])
+    }
+
+    /// A hidden tab is shown and gets to draw before its question is up (its process stands still while one waits), and is asked once.
+    @Test func aHiddenPageIsShownBeforeItsQuestion() async throws {
+        let host = makeHost()
+        let events = FakeEvents()
+        host.events = events
+        events.leaveAnswer = true
+        let (page, window) = try await editedPage(on: host)
+        defer { window.close(); host.close(page.tabID) }
+        host.markShown(page.tabID, false)
+        #expect(await host.pagesAgreeToEnd { [page.tabID] })
+        #expect(events.shownForLeaving == [page.tabID, page.tabID], "shown first, then asked")
+        #expect(events.leaveQuestions == 1)
+    }
+
+    /// WebKit gives a page 50 ms to answer and then reports it closed. A page that is asleep or busy for longer still gets to ask.
+    @Test func aSlowPageStillGetsToAsk() async throws {
+        let host = makeHost()
+        let events = FakeEvents()
+        host.events = events
+        let (page, window) = try await editedPage(on: host)
+        defer { window.close(); host.close(page.tabID) }
+        for busy in [150, 600] {
+            events.leaveQuestions = 0
+            page.webView.evaluateJavaScript("setTimeout(() => { const end = Date.now() + \(busy); while (Date.now() < end); }, 0); 1") { _, _ in }
+            try await Task.sleep(for: .milliseconds(30))
+            var closed = 0
+            #expect(!host.mayClose(page.tabID) { closed += 1 })
+            try await settle { events.leaveQuestions > 0 && !host.isClosing(page.tabID) }
+            try await settle(10) { closed > 0 }
+            #expect(events.leaveQuestions == 1 && closed == 0, "busy for \(busy) ms")
+            #expect(events.closed.isEmpty)
+        }
     }
 
     /// A page that reloads itself asks as itself, not as the user, so its questions can be stopped (`PageDialogCoordinator.leave`). Staying
@@ -258,6 +293,7 @@ extension WebKitTests.PageDelegateTests {
         page.webView.loadHTMLString("<p>x</p>", baseURL: URL(string: "https://example.com/"))
         try await settle { page.status.committedURL != nil }
         host.closeAsker = { _ in false }
+        host.closeFence = { _ in try? await Task.sleep(for: .seconds(60)) } // a page stuck in a script
         host.closeLimit = .milliseconds(300)
         page.userStartedLoad()
         async let typed = host.mayLeave(page.tabID)
@@ -325,6 +361,7 @@ extension WebKitTests.PageDelegateTests {
         let (page, window) = try await editedPage(on: host)
         defer { window.close(); host.close(page.tabID) }
         host.closeAsker = { _ in false }
+        host.closeFence = { _ in try? await Task.sleep(for: .seconds(60)) } // a page stuck in a script
         host.closeLimit = .milliseconds(50)
         #expect(await host.mayLeave(page.tabID))
         let delegate = try delegate(of: page)
@@ -340,6 +377,7 @@ extension WebKitTests.PageDelegateTests {
         let (page, window) = try await editedPage(on: host)
         defer { window.close(); host.close(page.tabID) }
         host.closeAsker = { _ in false }
+        host.closeFence = { _ in try? await Task.sleep(for: .seconds(60)) } // a page stuck in a script
         host.closeLimit = .milliseconds(150)
         var closed = 0
         #expect(!host.mayClose(page.tabID) { closed += 1 })
@@ -412,6 +450,7 @@ extension WebKitTests.PageDelegateTests {
         let host = makeHost()
         let (page, window) = try await editedPage(on: host)
         defer { window.close(); host.close(page.tabID) }
+        host.markShown(page.tabID, false)
         #expect(await PageHost.isBusyWithMedia(page.webView))
         #expect(await host.busyTabs(among: [page.tabID]) == [page.tabID])
         _ = try await page.webView.evaluateJavaScript("document.querySelector('input').value = ''; 1")
@@ -434,6 +473,7 @@ extension WebKitTests.PageDelegateTests {
         page.webView.loadHTMLString("<p>x</p>", baseURL: URL(string: "https://example.com/"))
         try await settle { page.status.committedURL != nil }
         host.closeAsker = { _ in false }
+        host.closeFence = { _ in try? await Task.sleep(for: .seconds(60)) } // a page stuck in a script
         host.closeLimit = .milliseconds(100)
         var closed = 0
         #expect(!host.mayClose(page.tabID) { closed += 1 })

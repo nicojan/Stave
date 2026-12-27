@@ -104,7 +104,15 @@ extension PageDelegate {
         guard let page, isOpen, let events, let host else { return completionHandler(true) }
         let isClosing = host.isClosing(tabID)
         if hasAgreedToLeave, !isClosing { return completionHandler(true) }
+        let wasHidden = !page.isShown
         if isClosing, !events.showForLeaving(tabID: tabID) { return completionHandler(true) }
+        if isClosing, wasHidden {
+            // The page's process stands still until this is answered, so a tab only now on screen would stay blank behind the question. It is told
+            // to stay for the moment, gets to draw, and is asked again.
+            completionHandler(false)
+            host.askAgainOnceDrawn(page)
+            return
+        }
         let origin = Self.dialogOrigin(of: frame)
         let isMainFrame = frame.isMainFrame
         let allowed = allowedCount, commits = page.commitCount
@@ -116,9 +124,9 @@ extension PageDelegate {
             // Dropped because the page went elsewhere meanwhile: what was asked about is gone, and a close the user asked for still stands.
             let leave = answer ?? (page.commitCount != commits)
             if leave, isMainFrame, !host.isClosing(tabID), allowed == allowedCount, mainFrameProvisional { hasAgreedToLeave = true }
-            if host.existingPage(tabID) === page { host.leaveAnswered(tabID, leave: leave) }
             if !leave { stayed(from: allowed) }
-            completionHandler(leave)
+            completionHandler(leave) // before the page may go
+            if host.existingPage(tabID) === page { host.leaveAnswered(tabID, leave: leave) }
         }
     }
 

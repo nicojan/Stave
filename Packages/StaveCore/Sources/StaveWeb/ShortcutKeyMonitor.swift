@@ -53,7 +53,7 @@ public final class ShortcutKeyMonitor {
     }
 
     static func keyboard(in window: NSWindow?) -> KeyboardPlace {
-        guard let page = window?.firstResponder as? WKWebView, (page as? PageWebView)?.hasCrashed != true else { return .elsewhere }
+        guard let page = window?.firstResponder as? WKWebView, (page as? PageWebView)?.answersKeys != false else { return .elsewhere }
         return page.fullscreenState == .notInFullscreen ? .page : .fullScreenPage
     }
 

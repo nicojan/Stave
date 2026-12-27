@@ -19,8 +19,13 @@ struct ClosingTab {
     let declined: @MainActor () -> Void
 }
 
-/// Ending a page that may hold unsaved work. WebKit's private `_tryClose` (what Safari's own tabs use) runs the page's `beforeunload`: the page
-/// may ask ("Leave this page?"), and WebKit then reports `webViewDidClose`. Where it is missing, pages end at once.
+/// Ending a page that may hold unsaved work. WebKit's private `_tryClose` (what Safari's own tabs use) runs the page's `beforeunload`, in which
+/// the page may ask ("Leave this page?"). Where it is missing, pages end at once.
+///
+/// WebKit reports `webViewDidClose` when the page may close, but also when the page hasn't answered within 50 milliseconds (`tryCloseTimeoutDelay`
+/// in `WebPageProxy.cpp`), which a tab hidden for a while, whose process sleeps, never does. So that report decides nothing here. A script sent
+/// right behind the question does (`closeFence`): the page runs the two in order, so when the script answers and no question came, there was
+/// nothing to ask.
 extension PageHost {
     private static let tryCloseSelector = NSSelectorFromString("_tryClose")
     /// How long after the user's own reload or typed address a leave question still counts as theirs.
@@ -104,7 +109,7 @@ extension PageHost {
         // Already being asked: its answer settles the newer request too.
         if closingTabs[tabID] == nil {
             if closeAsker(page.webView) { return true }
-            if closing.keepsTab { leavesToReport.insert(tabID) }
+            closesToReport.insert(tabID)
         }
         waitForClose(closing, tabID)
         return false
@@ -120,25 +125,71 @@ extension PageHost {
         old?.declined()
     }
 
-    /// WebKit reports the page closed: runs what was asked for. False when nothing was (the page closed itself). A page asked about going to
-    /// another site may report late, after the wait ran out and it went: that is no wish to close the tab.
+    /// WebKit reports the page closed. True when that only answers Stave's own question, which is settled elsewhere; false when the page closed
+    /// itself (`window.close()`).
     func pageReportedClose(_ tabID: UUID) -> Bool {
-        let wasLeaving = leavesToReport.remove(tabID) != nil
-        return finishClosing(tabID) || wasLeaving
+        closesToReport.remove(tabID) != nil || closingTabs[tabID] != nil
     }
 
+    @discardableResult
     private func finishClosing(_ tabID: UUID) -> Bool {
         guard let closing = closingTabs.removeValue(forKey: tabID) else { return false }
         closing.proceed()
         return true
     }
 
-    /// "Leave this page?" was answered. Staying ends the close; leaving gives WebKit another `closeLimit` to report it.
+    /// "Leave this page?" was answered: what was asked for happens, or doesn't.
     func leaveAnswered(_ tabID: UUID, leave: Bool) {
         leaveQuestions.remove(tabID)
-        if leave { chosenToLeave.insert(tabID) } else { leavesToReport.remove(tabID) }
-        guard let closing = closingTabs[tabID] else { return }
-        if leave { arm(closing, tabID) } else { replaceClosing(tabID, with: nil) }
+        guard leave else {
+            closesToReport.remove(tabID)
+            replaceClosing(tabID, with: nil)
+            return
+        }
+        chosenToLeave.insert(tabID)
+        finishClosing(tabID)
+    }
+
+    /// The page of a tab the user is closing was just brought on screen: once it has drawn (or half a second has passed; a covered window draws
+    /// nothing), it is asked again. The question counts as up meanwhile, so the wait for an answer doesn't run out.
+    func askAgainOnceDrawn(_ page: LivePage) {
+        let tabID = page.tabID
+        page.isShown = true
+        leaveQuestions.insert(tabID)
+        Task { @MainActor [weak self] in
+            await Self.drawn(page.webView, within: .milliseconds(500))
+            guard let self, self.existingPage(tabID) === page else { return }
+            self.leaveQuestions.remove(tabID)
+            guard let closing = self.closingTabs[tabID] else { return }
+            if self.closeAsker(page.webView) {
+                self.finishClosing(tabID)
+            } else {
+                self.closesToReport.insert(tabID)
+                self.arm(closing, tabID)
+            }
+        }
+    }
+
+    private static func drawn(_ webView: WKWebView, within limit: Duration) async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            var isDone = false
+            let finish: @MainActor () -> Void = {
+                guard !isDone else { return }
+                isDone = true
+                continuation.resume()
+            }
+            Task { @MainActor in
+                while webView.window == nil, !isDone { try? await Task.sleep(for: .milliseconds(20)) }
+                _ = try? await webView.callAsyncJavaScript(
+                    "await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))", arguments: [:], in: nil, contentWorld: TypedText.world
+                )
+                finish()
+            }
+            Task { @MainActor in
+                try? await Task.sleep(for: limit)
+                finish()
+            }
+        }
     }
 
     private func waitForClose(_ closing: ClosingTab, _ tabID: UUID) {
@@ -152,13 +203,28 @@ extension PageHost {
         current.token = UUID()
         closingTabs[tabID] = current
         let token = current.token
-        // Unseen pages can be slow to wake, and more is lost here: a window's or all of Stave's pages get longer than one tab does.
-        let limit = closing.keepsTab && closing.isUserClose ? endLimit : closeLimit
-        Task { @MainActor [weak self] in
-            try? await Task.sleep(for: limit)
-            // A question on screen has all the time it needs.
+        // Unseen pages can be slow to wake, and more is lost with a window's or all of Stave's pages: they get longer than a tab on screen.
+        let page = existingPage(tabID)
+        let limit = closing.keepsTab && closing.isUserClose || page?.isShown == false ? endLimit : closeLimit
+        // Nothing asked: go ahead. A question on screen has all the time it needs, and its answer decides (`leaveAnswered`).
+        let settle: @MainActor () -> Void = { [weak self] in
             guard let self, self.closingTabs[tabID]?.token == token, !self.leaveQuestions.contains(tabID) else { return }
-            _ = self.finishClosing(tabID)
+            self.finishClosing(tabID)
         }
+        if let webView = page?.webView {
+            Task { @MainActor [closeFence] in
+                await closeFence(webView)
+                settle()
+            }
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: limit)
+            settle()
+        }
+    }
+
+    /// Returns once the page has got through everything sent to it before, or is gone.
+    static func fence(_ webView: WKWebView) async {
+        _ = try? await webView.callAsyncJavaScript("return 1", arguments: [:], in: nil, contentWorld: TypedText.world)
     }
 }

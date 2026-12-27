@@ -97,8 +97,16 @@ public final class PageWebView: WKWebView {
     /// ⌘L would do nothing on the one page that needs them.
     var hasCrashed = false
 
+    /// Whether a key offered to the page can come back. Not from a crashed page, nor from one stuck in a script: WebKit's private flag turns
+    /// false once the page has owed an answer (a key press is enough) for three seconds, and true again when it answers.
+    var answersKeys: Bool {
+        guard !hasCrashed else { return false }
+        guard responds(to: NSSelectorFromString("_webProcessIsResponsive")) else { return true }
+        return value(forKey: "_webProcessIsResponsive") as? Bool ?? true
+    }
+
     override public func performKeyEquivalent(with event: NSEvent) -> Bool {
-        hasCrashed ? false : super.performKeyEquivalent(with: event)
+        answersKeys ? super.performKeyEquivalent(with: event) : false
     }
 
     /// ⌘. and Escape once the page has left them alone (WebKit turns both into this command, so View ▸ Stop never sees its ⌘. while a page has
