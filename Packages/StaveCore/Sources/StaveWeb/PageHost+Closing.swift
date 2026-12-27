@@ -76,7 +76,7 @@ extension PageHost {
     /// A page behind an unanswered `alert()` can't be asked: its script is stopped there. The dialog would go with the page anyway, so it is
     /// answered now, and the page gets to ask about its work.
     private func dropOtherDialogs(_ tabID: UUID) async {
-        guard hasPendingDialog(tabID), !leaveQuestions.contains(tabID) else { return }
+        guard hasPendingDialog(tabID), !isAsking(tabID) else { return }
         events?.cancelWaitingQuestions(tabID: tabID)
         for _ in 0..<40 where hasPendingDialog(tabID) { try? await Task.sleep(for: .milliseconds(25)) }
     }
@@ -97,7 +97,7 @@ extension PageHost {
             closing.declined()
             return false
         }
-        if leaveQuestions.contains(tabID) {
+        if isAsking(tabID) {
             // The question is up already, perhaps behind another tab or window: show it. Its answer settles this close too.
             // With no window left to show it, nobody can answer.
             if closing.isUserClose, events?.showForLeaving(tabID: tabID) != true { return true }
@@ -117,6 +117,13 @@ extension PageHost {
 
     /// Whether the user is closing the tab and its page hasn't agreed yet.
     func isClosing(_ tabID: UUID) -> Bool { closingTabs[tabID]?.isUserClose ?? false }
+
+    /// Whether "Leave this page?" is up or waiting, or the page is drawing before it is asked again. The wait for an answer never runs out then.
+    private func isAsking(_ tabID: UUID) -> Bool { leaveQuestions.contains(tabID) || drawingTabs[tabID] != nil }
+
+    /// Whether a question that comes now belongs to a close the user has called off: they answered "stay" to a question the page had put up
+    /// before it got to Stave's.
+    func isCalledOff(_ tabID: UUID) -> Bool { closingTabs[tabID] == nil && unansweredAsks[tabID] != nil }
 
     /// Drops what waits for the page, telling it so.
     func replaceClosing(_ tabID: UUID, with new: ClosingTab?) {
@@ -172,16 +179,21 @@ extension PageHost {
     }
 
     /// The page of a tab the user is closing was just brought on screen: once it has drawn (or half a second has passed; a covered window draws
-    /// nothing), it is asked again. The question counts as up meanwhile, so the wait for an answer doesn't run out.
+    /// nothing), it is asked again. A question or dialog the page puts up by itself meanwhile comes first: "Leave this page?" settles the close
+    /// (`leaveAnswered`), and after anything else the page is asked.
     func askAgainOnceDrawn(_ page: LivePage) {
         let tabID = page.tabID
         page.isShown = true
-        leaveQuestions.insert(tabID)
+        let wait = UUID()
+        drawingTabs[tabID] = wait
         Task { @MainActor [weak self] in
             await Self.drawn(page.webView, within: .milliseconds(500))
-            guard let self, self.existingPage(tabID) === page else { return }
-            self.leaveQuestions.remove(tabID)
-            guard let closing = self.closingTabs[tabID] else { return }
+            while let self, self.drawingTabs[tabID] == wait, self.hasPendingDialog(tabID), !self.leaveQuestions.contains(tabID) {
+                try? await Task.sleep(for: .milliseconds(50))
+            }
+            guard let self, self.drawingTabs[tabID] == wait else { return }
+            self.drawingTabs[tabID] = nil
+            guard self.existingPage(tabID) === page, !self.leaveQuestions.contains(tabID), let closing = self.closingTabs[tabID] else { return }
             if self.closeAsker(page.webView) {
                 self.finishClosing(tabID)
             } else {
@@ -229,12 +241,14 @@ extension PageHost {
         let limit = closing.keepsTab && closing.isUserClose || page?.isShown == false ? endLimit : closeLimit
         // Nothing asked: go ahead. A question on screen has all the time it needs, and its answer decides (`leaveAnswered`).
         let settle: @MainActor () -> Void = { [weak self] in
-            guard let self, self.closingTabs[tabID]?.token == token, !self.leaveQuestions.contains(tabID) else { return }
+            guard let self, self.closingTabs[tabID]?.token == token, !self.isAsking(tabID) else { return }
             self.finishClosing(tabID)
         }
         if let webView = page?.webView {
-            Task { @MainActor [closeFence] in
+            unansweredAsks[tabID] = token
+            Task { @MainActor [weak self, closeFence] in
                 await closeFence(webView)
+                if let self, self.unansweredAsks[tabID] == token { self.unansweredAsks[tabID] = nil }
                 settle()
             }
         }

@@ -213,7 +213,13 @@ final class FakeEvents: PageEvents {
     var leaveDropped = false
     /// False: no window can show the tab.
     var canShowForLeaving = true
-    func showForLeaving(tabID: UUID) -> Bool { shownForLeaving.append(tabID); return canShowForLeaving }
+    /// Runs as the tab is brought on screen for its question.
+    var onShowForLeaving: (() -> Void)?
+    func showForLeaving(tabID: UUID) -> Bool {
+        shownForLeaving.append(tabID)
+        onShowForLeaving?()
+        return canShowForLeaving
+    }
     /// False: no owner can be found for the page, so its downloads are refused.
     var hasOwner = true
     func downloadOwner(tabID: UUID) -> DownloadOwner? { hasOwner ? .profile(tabID) : nil }

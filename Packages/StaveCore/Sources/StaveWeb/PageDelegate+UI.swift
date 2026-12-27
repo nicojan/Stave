@@ -104,6 +104,7 @@ extension PageDelegate {
         guard let page, isOpen, let events, let host else { return completionHandler(true) }
         let isClosing = host.isClosing(tabID)
         if hasAgreedToLeave, !isClosing { return completionHandler(true) }
+        if host.isCalledOff(tabID) { return completionHandler(false) }
         let wasHidden = !page.isShown
         if isClosing, !events.showForLeaving(tabID: tabID) { return completionHandler(true) }
         if isClosing, wasHidden {

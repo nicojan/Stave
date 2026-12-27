@@ -31,7 +31,10 @@ core=${1:-StaveCoreTests}
 web=${2:-}
 [ "$core" = "-" ] || run core StaveCoreTests --filter "$core"
 if [ -z "$web" ]; then
-  run web-delegate StaveWebTests --filter PageDelegateTests
+  # The slowest suite is split in two: the tests in PageExtrasTests.swift, and the rest.
+  extras=$(sed -nE 's/^ *@Test.* func ([A-Za-z0-9_]+)\(.*/\1/p' "$package/Tests/StaveWebTests/PageExtrasTests.swift" | paste -sd '|' -)
+  run web-delegate StaveWebTests --filter PageDelegateTests --skip "/($extras)\("
+  run web-extras StaveWebTests --filter "PageDelegateTests/($extras)\("
   run web-host StaveWebTests --filter PageHostTests
   run web-rest StaveWebTests --filter StaveWebTests --skip "PageDelegateTests|PageHostTests"
 elif [ "$web" != "-" ]; then

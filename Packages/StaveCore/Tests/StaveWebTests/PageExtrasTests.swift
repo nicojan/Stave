@@ -131,6 +131,95 @@ extension WebKitTests.PageDelegateTests {
         #expect(events.leaveQuestions == 1)
     }
 
+    /// The hidden page reloads itself as it comes on screen, so its own question goes up while Stave waits for it to draw. That question decides,
+    /// however long the user takes: the tab never closes under it, and nothing is asked twice.
+    @Test func aQuestionOfThePagesOwnWhileItIsBroughtBackDecides() async throws {
+        for leaves in [false, true] {
+            let host = makeHost()
+            let events = FakeEvents()
+            host.events = events
+            host.closeLimit = .milliseconds(100)
+            events.leaveAnswer = leaves
+            events.leaveDelay = .milliseconds(1500)
+            let (page, window) = try await editedPage(on: host)
+            defer { window.close(); host.close(page.tabID) }
+            host.markShown(page.tabID, false)
+            events.onShowForLeaving = {
+                events.onShowForLeaving = nil
+                page.webView.evaluateJavaScript("location.reload(); 1") { _, _ in }
+            }
+            var closed = 0
+            #expect(!host.mayClose(page.tabID) { closed += 1 })
+            try await settle { events.leaveQuestions == 1 }
+            try await Task.sleep(for: .milliseconds(1300))
+            #expect(closed == 0 && host.isClosing(page.tabID), "closed under its question")
+            try await settle { !host.isClosing(page.tabID) }
+            try await settle(20) { closed > (leaves ? 1 : 0) }
+            #expect(closed == (leaves ? 1 : 0) && events.leaveQuestions == 1)
+            #expect(events.closed.isEmpty)
+        }
+    }
+
+    /// The page's own reload question comes first and the user stays: the close behind it is off, so its question doesn't come up after all.
+    @Test func stayingAlsoAnswersTheCloseBehindTheQuestion() async throws {
+        let host = makeHost()
+        let events = FakeEvents()
+        host.events = events
+        let (page, window) = try await editedPage(on: host)
+        defer { window.close(); host.close(page.tabID) }
+        // The page gets to its reload first: Stave's question is sent only once the reload's is up.
+        events.leaveDelay = .milliseconds(200)
+        var sent = false
+        host.closeAsker = { webView in
+            Task { @MainActor in
+                try? await self.settle { events.leaveQuestions == 1 }
+                #expect(!PageHost.tryClose(webView))
+                sent = true
+            }
+            return false
+        }
+        host.closeFence = { webView in
+            try? await self.settle { sent }
+            await PageHost.fence(webView)
+        }
+        host.closeLimit = .seconds(5)
+        page.webView.evaluateJavaScript("location.reload(); 1") { _, _ in }
+        var closed = 0
+        #expect(!host.mayClose(page.tabID) { closed += 1 })
+        try await settle { events.leaveQuestions == 1 && !host.isClosing(page.tabID) }
+        try await settle(20) { events.leaveQuestions > 1 }
+        #expect(events.leaveQuestions == 1 && closed == 0 && events.closed.isEmpty)
+        // The next close asks as ever.
+        try await settle { host.unansweredAsks.isEmpty }
+        #expect(sent && host.unansweredAsks.isEmpty)
+        host.closeAsker = PageHost.tryClose
+        events.leaveAnswer = true
+        #expect(!host.mayClose(page.tabID) { closed += 1 })
+        try await settle { closed > 0 }
+        #expect(events.leaveQuestions == 2 && closed == 1)
+    }
+
+    /// A page being asked isn't unloaded for being idle: that would call off the user's quit without a word.
+    @Test func aPageBeingAskedIsNotHibernated() async throws {
+        let host = makeHost()
+        let page = host.page(for: request(), writer: writer)
+        defer { host.close(page.tabID) }
+        page.webView.loadHTMLString("<p>x</p>", baseURL: URL(string: "https://example.com/"))
+        try await settle { page.status.committedURL != nil && !page.webView.isLoading }
+        host.markShown(page.tabID, false)
+        clock.date += HibernationPolicy.idleLimit + 1
+        host.closeAsker = { _ in false }
+        host.closeFence = { _ in try? await Task.sleep(for: .seconds(60)) } // a page stuck in a script
+        var closed = 0
+        #expect(!host.mayClose(page.tabID) { closed += 1 })
+        await host.hibernateIdle()
+        #expect(host.existingPage(page.tabID) === page)
+        try await settle { closed > 0 }
+        #expect(closed == 1)
+        await host.hibernateIdle()
+        #expect(host.existingPage(page.tabID) == nil)
+    }
+
     /// WebKit gives a page 50 ms to answer and then reports it closed. A page that is asleep or busy for longer still gets to ask.
     @Test func aSlowPageStillGetsToAsk() async throws {
         let host = makeHost()
@@ -161,9 +250,12 @@ extension WebKitTests.PageDelegateTests {
         host.events = events
         let (page, window) = try await editedPage(on: host)
         defer { window.close(); host.close(page.tabID) }
+        // The main thread also stalls while the answer is on its way, so WebKit's timer is overdue when it gets back.
+        let fence = host.closeFence
+        host.closeFence = { [self] webView in stallMainThread(); await fence(webView) }
         for _ in 0..<3 {
             events.leaveQuestions = 0
-            #expect(!host.mayClose(page.tabID) {})
+            #expect(!host.mayClose(page.tabID) { Issue.record("Stave closed the tab after Cancel") })
             try await settle { events.leaveQuestions == 1 && !host.isClosing(page.tabID) }
             stallMainThread() // the main thread stalls as the sheet goes
             try await settle(16) { !events.closed.isEmpty }
