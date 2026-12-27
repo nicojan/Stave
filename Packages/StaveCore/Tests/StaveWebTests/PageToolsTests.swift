@@ -65,6 +65,22 @@ struct PageToolsTests {
         #expect(await PageTools.selectedText(in: webView) == nil)
     }
 
+    /// Fields that only look or act like password fields, one inside a shadow tree, and one the page shows in the clear.
+    @Test(arguments: [
+        "<input id=f style='-webkit-text-security: disc' value='1234'>",
+        "<input id=f autocomplete='current-password' value='hunter'>",
+        "<div id=h></div><script>h.attachShadow({mode: 'open'}).innerHTML = \"<input id=f type=password value='hunter'>\"</script>",
+    ]) func selectedTextLeavesDisguisedPasswordsAlone(_ field: String) async throws {
+        let delegate = LoadWaiter()
+        let loaded = try await loadedWebView("<!doctype html><title>Invented</title>\(field)", delegate: delegate)
+        let webView = try #require(loaded)
+        let selected = try await webView.evaluateJavaScript(
+            "(() => { const f = (window.h?.shadowRoot ?? document).getElementById('f'); f.focus(); f.select(); return f.selectionEnd; })()"
+        ) as? Int
+        #expect((selected ?? 0) > 0)
+        #expect(await PageTools.selectedText(in: webView) == nil)
+    }
+
     /// A whole book selected isn't copied out of the page: the find field keeps 1,000 characters.
     @Test func selectedTextIsCappedInThePage() async throws {
         let delegate = LoadWaiter()

@@ -31,11 +31,14 @@ public enum PageTools {
     }
 
     /// `getSelection()` also reads the focused field, a password too; the focus is followed into open shadow trees.
+    /// Bank and PIN fields are often plain fields drawn as dots, and a password shown by its "show" button is still one by its `autocomplete`.
     private static let selectionScript = """
     (() => {
       let focused = document.activeElement;
       while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
-      return focused?.type === 'password' ? '' : String(getSelection()).slice(0, 10000);
+      const isSecret = focused && (focused.type === 'password' || /password|one-time-code|cc-csc/.test(focused.autocomplete ?? '')
+        || (getComputedStyle(focused).webkitTextSecurity ?? 'none') !== 'none');
+      return isSecret ? '' : String(getSelection()).slice(0, 10000);
     })()
     """
 
