@@ -15,6 +15,7 @@ Stave is a Zen-style web browser for macOS on WKWebView, a sibling of Chorus (`.
 - Never lose user data: nothing is deleted without passing through the archive, except a profile or container deletion the user confirmed.
 - Engine code is never edited here. Engine changes go to Chorus and come back through a tag pinned `exact:`.
 - Test fixtures never contain anyone's real browsing data (the repo is public).
+- A web page is offered every shortcut before Stave acts on it, except `ShortcutCommand.precedence == .browser` (Chrome's reserved set). Check a new shortcut against `ShortcutRouterTests.googleKeys`, never catch keys outside `ShortcutKeyMonitor`, and give the page the keyboard whenever the user goes to a tab on purpose.
 - Stage named paths, never `git add -A`; a parallel session may be working in Chorus or here.
 - Markdown is never hard-wrapped.
 - Stave needs macOS 15 and Xcode 26 (ChorusEngine 1.5.36 declares macOS 15). CI runs on macos-15 and macos-26 and picks the newest installed Xcode that isn't a beta or release candidate. The package manifests stay at swift-tools-version 6.0.
