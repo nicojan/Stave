@@ -535,26 +535,68 @@ struct AutoArchiveTests {
         #expect(try world.archive() == 2)
     }
 
-    /// The Mac starts with its clock years behind, Stave checks, and the clock is right again only after another restart, so no jump is seen.
+    private func check(_ world: World, _ clockGuard: inout ClockJumpGuard, boot: String, uptime: TimeInterval = 60) -> ClockJumpGuard.Verdict {
+        world.store.checkClock(
+            &clockGuard, wall: world.clock.date, instant: ContinuousClock.now, reading: ClockReading(bootID: boot, wall: world.clock.date, uptime: uptime)
+        )
+    }
+
+    private func firstCheck(_ world: World, boot: String) -> ClockJumpGuard.Verdict {
+        var clockGuard = ClockJumpGuard()
+        return check(world, &clockGuard, boot: boot)
+    }
+
+    /// The Mac starts twice with its clock years behind, and the clock is right again only after another restart, so no jump is ever seen.
     @Test func aClockThatWasBehindArchivesNothingAfterARestart() throws {
         let world = try makeWorld()
         try world.store.setAutoArchiveAfter(.hours12)
         _ = try world.tab("a")
-        func firstCheck(boot: String) -> ClockJumpGuard.Verdict {
-            var clockGuard = ClockJumpGuard()
-            return world.store.checkClock(
-                &clockGuard, wall: world.clock.date, instant: ContinuousClock.now, reading: ClockReading(bootID: boot, wall: world.clock.date, uptime: 60)
-            )
-        }
         world.clock.advance(by: -3000 * Self.day)
-        #expect(firstCheck(boot: "one") == .proceed)
-        #expect(try world.archive() == 0)
-        world.clock.advance(by: 3000 * Self.day + Self.hour)
-        #expect(firstCheck(boot: "two") == .proceed)
+        for boot in ["one", "two"] {
+            #expect(firstCheck(world, boot: boot) == .proceed)
+            #expect(try world.archive() == 0)
+            _ = try world.tab(boot)
+            world.clock.advance(by: Self.hour)
+        }
+        world.clock.advance(by: 3000 * Self.day)
+        #expect(firstCheck(world, boot: "three") == .proceed)
         #expect(try world.archive() == 0)
         world.clock.advance(by: 13 * Self.hour)
-        #expect(firstCheck(boot: "three") == .proceed)
-        #expect(try world.archive() == 1, "only once: the next restart doesn't start the count again")
+        #expect(firstCheck(world, boot: "four") == .proceed)
+        #expect(try world.archive() == 3, "the clock is trusted again: this restart doesn't start the count again")
+    }
+
+    /// The clock goes back while Stave runs, tabs are viewed, and it is right again after a restart.
+    @Test func aClockThatWentBackArchivesNothingAfterARestart() throws {
+        let world = try makeWorld()
+        try world.store.setAutoArchiveAfter(.hours12)
+        world.clock.advance(by: 60 * Self.day)
+        var clockGuard = ClockJumpGuard()
+        #expect(check(world, &clockGuard, boot: "one") == .proceed)
+        world.clock.advance(by: -30 * Self.day)
+        #expect(check(world, &clockGuard, boot: "one", uptime: 960) == .skip(.wallClockWentBack))
+        _ = try world.tab("a")
+        world.clock.advance(by: 30 * Self.day + Self.hour)
+        #expect(firstCheck(world, boot: "two") == .proceed)
+        #expect(try world.archive() == 0)
+    }
+
+    /// A time years ahead is never reached, so the doubt ends after a few restarts and archiving goes on.
+    @Test func aDoubtAboutTheClockEnds() throws {
+        let world = try makeWorld()
+        try world.store.setAutoArchiveAfter(.hours12)
+        world.clock.advance(by: 3000 * Self.day)
+        _ = try world.tab("a")
+        world.clock.advance(by: -3000 * Self.day)
+        #expect(try world.archive() == 0)
+        var restarts = 0, archived = 0
+        while archived == 0, restarts < 20 {
+            restarts += 1
+            world.clock.advance(by: 13 * Self.hour)
+            #expect(firstCheck(world, boot: "\(restarts)") == .proceed)
+            archived = try world.archive()
+        }
+        #expect(archived == 1 && restarts == ClockDoubt.limit + 1)
     }
 
     /// The restart of the idle count can't be written: the next check sees the jump again instead of archiving everything.

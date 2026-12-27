@@ -42,15 +42,22 @@ extension OrganizationStore {
         guard limit != .never else { return nil }
         let stored = try setting(SettingKeys.autoArchiveEnabledAt)
         // A clock that was wrong and then set right leaves times in the future, which would keep tabs from ever being idle: they become now.
-        // But it may be this clock that is wrong, and behind, so it is noted that times were lost (`checkClock`).
+        // But it may be this clock that is wrong, and behind, so the latest one is noted (`ClockDoubt`).
         let future = Column("lastActiveAt") > now
-        if try stored.map({ $0 > now }) == true || database.writer.read({ db in try Tab.filter(future).fetchCount(db) }) > 0 {
-            try setSetting(SettingKeys.autoArchiveTimesReset, true)
+        let latest = try [database.writer.read { db in try Tab.select(max(Column("lastActiveAt")), as: Date.self).fetchOne(db) }, stored].compactMap(\.self).max()
+        if let latest, latest > now {
+            try doubtClock(until: latest)
             _ = try database.writer.write { db in try Tab.filter(future).updateAll(db, Column("lastActiveAt").set(to: now)) }
         }
         if let stored, stored <= now { return stored }
         try setSetting(SettingKeys.autoArchiveEnabledAt, now)
         return now
+    }
+
+    /// The clock reads earlier than a time Stave has seen: either that time was wrong, or this clock is.
+    private func doubtClock(until latest: Date) throws {
+        let known = try setting(SettingKeys.autoArchiveClockDoubt)
+        try setSetting(SettingKeys.autoArchiveClockDoubt, ClockDoubt(until: max(latest, known?.until ?? latest)))
     }
 
     /// Reads both clocks through the guard. After a wall clock jump forward, every tab looks old, so the enable time is moved to the new
@@ -62,18 +69,21 @@ extension OrganizationStore {
     ) -> ClockJumpGuard.Verdict {
         if let reading { clockGuard.resume(from: (try? setting(SettingKeys.autoArchiveClock)) ?? nil, now: reading, instant: instant) }
         let before = clockGuard
-        // Times were set to a clock that may have been behind, and after a restart of the Mac a jump since then can't be seen: the count starts
-        // again, or a right clock would make every tab look old at once.
-        if !clockGuard.hasReference, (try? setting(SettingKeys.autoArchiveTimesReset)) == true {
+        // A restart of the Mac hides a jump since the last check. While the clock is in doubt the count starts again, or a right clock at last
+        // would make every tab look old at once.
+        if !clockGuard.hasReference, let doubt = (try? setting(SettingKeys.autoArchiveClockDoubt)) ?? nil {
             do {
                 try setSetting(SettingKeys.autoArchiveEnabledAt, wall)
-                try setSetting(SettingKeys.autoArchiveTimesReset, false)
+                try setSetting(SettingKeys.autoArchiveClockDoubt, doubt.afterRestart(wall: wall))
             } catch {
                 NSLog("Stave: could not restart the idle count: \(error)")
                 return .skip(.wallClockJumpedForward) // nothing was read into the guard, so the next check tries again
             }
         }
         let verdict = clockGuard.verdict(wall: wall, instant: instant)
+        if verdict == .skip(.wallClockWentBack), let last = before.lastWall {
+            do { try doubtClock(until: last) } catch { NSLog("Stave: could not note that the clock went back: \(error)") }
+        }
         if verdict == .skip(.wallClockJumpedForward) {
             do { try setSetting(SettingKeys.autoArchiveEnabledAt, wall) } catch {
                 NSLog("Stave: could not restart the idle count after a clock jump: \(error)")

@@ -110,7 +110,7 @@ public struct ClockJumpGuard: Sendable {
     /// How much more the wall clock may advance than the monotonic clock before it counts as a jump.
     public static let allowedExtra: TimeInterval = 3600
 
-    private var lastWall: Date?
+    private(set) var lastWall: Date?
     private var lastInstant: ContinuousClock.Instant?
 
     /// Whether the next verdict has an earlier reading to measure from.
@@ -161,5 +161,22 @@ public struct ClockReading: Codable, Sendable, Equatable {
         let bootID = String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
         // CLOCK_MONOTONIC_RAW keeps counting through sleep on macOS, as `ContinuousClock` does.
         return ClockReading(bootID: bootID, wall: wall, uptime: TimeInterval(clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)) / 1e9)
+    }
+}
+
+/// The clock went back past a time Stave had seen. Until it passes that time again it may be the one that is wrong, so each restart of the Mac
+/// starts the idle count again. A time years ahead was simply wrong and is never reached: after `limit` restarts it is forgotten.
+public struct ClockDoubt: Codable, Sendable, Equatable {
+    public static let limit = 5
+
+    public let until: Date
+    public let restarts: Int
+
+    public init(until: Date, restarts: Int = 0) {
+        self.until = until; self.restarts = restarts
+    }
+
+    func afterRestart(wall: Date) -> ClockDoubt? {
+        wall >= until || restarts + 1 >= Self.limit ? nil : ClockDoubt(until: until, restarts: restarts + 1)
     }
 }
