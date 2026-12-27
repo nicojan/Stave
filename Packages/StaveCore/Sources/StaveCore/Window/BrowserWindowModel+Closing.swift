@@ -34,9 +34,9 @@ extension BrowserWindowModel {
     /// answered. False when the tab can't be found.
     public func reveal(_ tabID: UUID, profileID tabProfile: UUID?) -> Bool {
         if !holds(tabID) {
-            if let tabProfile { switchProfile(to: tabProfile) }
+            if let tabProfile { switchProfile(to: tabProfile, selectsLastTab: false) }
             let found = (try? store.commandCandidates(profileID: snapshot.profile.id))?.tabs.first { $0.tab.id == tabID }
-            if let workspace = found?.workspaceID { switchWorkspace(to: workspace) }
+            if let workspace = found?.workspaceID { switchWorkspace(to: workspace, selectsLastTab: false) }
         }
         guard holds(tabID) else { return false }
         if selectedTabID != tabID { select(tabID, keepsKeyboard: true) }
@@ -55,8 +55,8 @@ extension BrowserWindowModel {
     /// Back to `place`, as far as it still exists.
     public func go(to place: Place) {
         guard place != self.place else { return }
-        if profiles.contains(where: { $0.id == place.profileID }) { switchProfile(to: place.profileID) }
-        if workspaces.contains(where: { $0.id == place.workspaceID }) { switchWorkspace(to: place.workspaceID) }
+        if profiles.contains(where: { $0.id == place.profileID }) { switchProfile(to: place.profileID, selectsLastTab: false) }
+        if workspaces.contains(where: { $0.id == place.workspaceID }) { switchWorkspace(to: place.workspaceID, selectsLastTab: false) }
         if let tab = place.tabID, holds(tab) { select(tab, keepsKeyboard: true) }
     }
 

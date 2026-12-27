@@ -73,6 +73,8 @@ public final class BrowserWindowModel: CommandBarWindow {
     /// first request. The controller and views honour it; the serial makes each request new.
     public private(set) var focusRequest: WindowFocusRequest?
     @ObservationIgnored private var focusSerial = 0
+    /// The tab this window was on in each workspace it has left (`BrowserWindowModel+LastTab`). In memory only.
+    @ObservationIgnored var lastTabs: [UUID: UUID] = [:]
     /// Set by the app: removes website data for Clear History's "Also remove cookies and website data".
     @ObservationIgnored public weak var websiteData: WebsiteDataRemoving?
     /// The saved site icons, emptied when all history is cleared. Nil when there is no icon cache.
@@ -195,7 +197,7 @@ public final class BrowserWindowModel: CommandBarWindow {
         snapshot.essentials + pinnedTabs(snapshot.pinned) + snapshot.regular
     }
 
-    private static func pinnedTabs(_ items: [PinnedItem]) -> [Tab] {
+    static func pinnedTabs(_ items: [PinnedItem]) -> [Tab] {
         items.flatMap { item -> [Tab] in
             switch item {
             case .tab(let tab): [tab]
@@ -303,16 +305,21 @@ public final class BrowserWindowModel: CommandBarWindow {
 
     // MARK: - Workspaces and profiles
 
-    public func switchWorkspace(to id: UUID) {
+    public func switchWorkspace(to id: UUID) { switchWorkspace(to: id, selectsLastTab: true) }
+
+    /// `selectsLastTab` false: the caller selects a tab of its own there.
+    func switchWorkspace(to id: UUID, selectsLastTab: Bool) {
         if id == snapshot.workspace.id { return }
         guard let target = workspaces.firstIndex(where: { $0.id == id }) else {
             lastError = StoreErrorText.message(for: StoreError.notFound)
             return
         }
         hideHistory()
+        rememberTab()
         aim(at: target)
         dropSelectionUnlessEssential()
         reload()
+        if selectsLastTab { selectLastTab() }
     }
 
     /// Points the window at `workspaces[index]` for the next `reload()`, and sets the slide direction. The selection is the caller's.
@@ -335,17 +342,21 @@ public final class BrowserWindowModel: CommandBarWindow {
         switchWorkspace(to: workspaces[current + offset].id)
     }
 
-    public func switchProfile(to id: UUID) {
+    public func switchProfile(to id: UUID) { switchProfile(to: id, selectsLastTab: true) }
+
+    func switchProfile(to id: UUID, selectsLastTab: Bool) {
         if id == snapshot.profile.id { return }
         guard profiles.contains(where: { $0.id == id }) else {
             lastError = StoreErrorText.message(for: StoreError.notFound)
             return
         }
+        rememberTab()
         lastSwitchDirection = 0
         hideHistory() // history is per profile
         profileID = id // the old workspace is not in the new profile, so `reload()` lands on its first workspace
         dropSelectionUnlessEssential()
         reload()
+        if selectsLastTab { selectLastTab() }
     }
 
     /// Essentials are profile-wide, so only an Essential stays selected across a switch. `reload()` drops it if the profile changed.
@@ -389,6 +400,7 @@ public final class BrowserWindowModel: CommandBarWindow {
         }
         guard deleted != nil else { return }
         for id in archivedIDs { tabGone(id) }
+        if neighbour != nil { selectLastTab() }
     }
 
     /// The index of the workspace after `id`, else the one before; nil when `id` is alone or unknown.
@@ -687,7 +699,7 @@ public final class BrowserWindowModel: CommandBarWindow {
         case .open(let url): open(url: url, mode: mode, target: target)
         case .search(let query): return search(query, mode: mode, target: target)
         case .tab(let found):
-            if let target = found.workspaceID { switchWorkspace(to: target) }
+            if let target = found.workspaceID { switchWorkspace(to: target, selectsLastTab: false) }
             selectForUse(found.tab.id)
         case .archived(let archived):
             restoreArchived(archived.id)
