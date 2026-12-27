@@ -121,6 +121,19 @@ extension WebKitTests.PageDelegateTests {
         #expect(try await page.webView.evaluateJavaScript("document.querySelector('input').value") as? String == "a", "Cancel keeps the work")
     }
 
+    /// Text the user typed keeps a hidden page loaded; text a script put there, or a field emptied since (a sent chat message), doesn't.
+    @Test func typedTextKeepsAPageLoaded() async throws {
+        let host = makeHost()
+        let (page, window) = try await editedPage(on: host)
+        defer { window.close(); host.close(page.tabID) }
+        #expect(await PageHost.isBusyWithMedia(page.webView))
+        #expect(await host.busyTabs(among: [page.tabID]) == [page.tabID])
+        _ = try await page.webView.evaluateJavaScript("document.querySelector('input').value = ''; 1")
+        #expect(await !PageHost.isBusyWithMedia(page.webView))
+        _ = try await page.webView.evaluateJavaScript("const i = document.createElement('input'); i.value = 'x'; document.body.append(i); i.dispatchEvent(new Event('input', { bubbles: true })); 1")
+        #expect(await !PageHost.isBusyWithMedia(page.webView))
+    }
+
     /// A hung page can't keep its tab, a second close while it is asked is one close, and a page with nothing loaded closes at once.
     @Test func aPageThatNeverAnswersStillCloses() async throws {
         let host = makeHost()

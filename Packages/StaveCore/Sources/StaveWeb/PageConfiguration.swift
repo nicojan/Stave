@@ -60,6 +60,7 @@ public enum PageConfiguration {
         content.add(messageHandler, contentWorld: faviconWorld, name: faviconHandlerName)
         content.addUserScript(WKUserScript(source: fileLinkScript, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: fileLinkWorld))
         content.add(fileLinkHandler, contentWorld: fileLinkWorld, name: fileLinkHandlerName)
+        TypedText.install(in: content)
         for list in ruleLists { content.add(list) }
         configuration.userContentController = content
         return configuration

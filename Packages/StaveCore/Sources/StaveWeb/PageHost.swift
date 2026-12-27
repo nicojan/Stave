@@ -70,7 +70,7 @@ public final class PageHost {
     @ObservationIgnored var externalApps = ExternalApps.system
     /// Test-only seam: extra rule lists added to every page this host makes (a block-all list keeps tests off the network).
     @ObservationIgnored var testRuleLists: [WKContentRuleList] = []
-    /// Seam for tests: whether a page is playing media or using the camera or microphone.
+    /// Seam for tests: whether a page is playing media, using the camera or microphone, or holding text the user typed.
     @ObservationIgnored var mediaCheck: @MainActor (WKWebView) async -> Bool = PageHost.isBusyWithMedia
     /// Seam for tests: how long one hidden page may take to answer the media check before it counts as busy.
     @ObservationIgnored var mediaCheckLimit: Duration = .seconds(5)
@@ -391,7 +391,8 @@ public final class PageHost {
 
     static func isBusyWithMedia(_ webView: WKWebView) async -> Bool {
         if webView.cameraCaptureState != .none || webView.microphoneCaptureState != .none { return true }
-        return await webView.requestMediaPlaybackState() == .playing
+        if await webView.requestMediaPlaybackState() == .playing { return true }
+        return await TypedText.isHeld(by: webView)
     }
 
     private func startHibernationIfNeeded() {
