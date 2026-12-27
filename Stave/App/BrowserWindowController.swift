@@ -30,7 +30,7 @@ final class BrowserWindowController: NSObject, NSWindowDelegate {
     var focusTask: Task<Void, Never>?
     var snapshotTask: Task<Void, Never>?
     /// Find in page for the page this window shows (Edit ▸ Find, decision 11).
-    private(set) lazy var find = PageFind(window: window, shownPage: { [weak self] in self?.shownPage }, focusPage: { [weak self] in self?.focusPage($0) })
+    private(set) lazy var find = PageFind(window: window, shownPage: { [weak self] in self?.shownPage }, focusPage: { [weak self] in self?.focusPage($0) }, cancelFocus: { [weak self] in self?.focusTask?.cancel() })
     /// Page questions shown as sheets on this window; each resolves when answered, or when its tab or this window closes.
     let prompts: PagePrompts
     /// Set by the app delegate: the first-run sheet's Continue, and the import sheet's "Choose Another File…".
@@ -251,7 +251,7 @@ final class BrowserWindowController: NSObject, NSWindowDelegate {
 
     /// False when the selected tab has no page here (a blank tab, no selection, the tab shown elsewhere).
     @discardableResult
-    private func focusSelectedPage() -> Bool {
+    func focusSelectedPage() -> Bool {
         showSelected() // a newly selected tab's page may not be made yet; this is what `observePage` would do next anyway
         guard let id = model.selectedTabID, model.placement == .here, environment.pageHost.existingPage(id) != nil else { return false }
         focusPage(id)

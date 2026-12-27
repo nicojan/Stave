@@ -53,6 +53,10 @@ extension PageText {
         return "\(host) says"
     }
 
+    public static let leaveQuestion = "Leave this page?"
+    public static let leaveDetail = "Changes you made may not be saved."
+    public static let leaveButton = "Leave"
+
     public static let stopDialogsOption = "Don’t show more dialogs from this page"
     public static let allowButton = "Allow"
     public static let dontAllowButton = "Don’t Allow"

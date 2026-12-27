@@ -10,7 +10,7 @@ import WebKit
 extension WebKitTests.PageDelegateTests {
     static let delegateSelectors = [
         // Navigation
-        "webView:decidePolicyForNavigationAction:decisionHandler:",
+        "webView:decidePolicyForNavigationAction:preferences:decisionHandler:",
         "webView:decidePolicyForNavigationResponse:decisionHandler:",
         "webView:navigationAction:didBecomeDownload:",
         "webView:navigationResponse:didBecomeDownload:",
@@ -32,6 +32,8 @@ extension WebKitTests.PageDelegateTests {
         "webView:requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:",
         // WebKit's private UI delegate (Task 9): the in-app inspector opens in its own window
         "_webView:didAttachLocalInspector:",
+        // WebKit's private UI delegate: "Leave this page?" for unsaved work
+        "_webView:runBeforeUnloadConfirmPanelWithMessage:initiatedByFrame:completionHandler:",
         // Downloads
         "download:decideDestinationUsingResponse:suggestedFilename:completionHandler:",
         "downloadDidFinish:",

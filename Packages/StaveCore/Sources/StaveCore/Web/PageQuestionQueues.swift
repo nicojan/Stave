@@ -21,6 +21,8 @@ public struct DialogRequest: Sendable, Equatable {
     public enum Kind: Sendable, Equatable {
         case alert, confirm
         case prompt(defaultText: String?)
+        /// The page has unsaved work (`beforeunload`) and is about to close, reload or go elsewhere. The words are Stave's, never the page's.
+        case leave
     }
 
     public let kind: Kind

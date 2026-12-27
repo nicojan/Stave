@@ -91,6 +91,14 @@ public final class PageWebView: WKWebView {
         super.keyDown(with: event)
     }
 
+    /// The page's process ended and nothing has loaded since. WebKit still takes every ⌘ key then, for a page that will never answer, so ⌘R and
+    /// ⌘L would do nothing on the one page that needs them.
+    var hasCrashed = false
+
+    override public func performKeyEquivalent(with event: NSEvent) -> Bool {
+        hasCrashed ? false : super.performKeyEquivalent(with: event)
+    }
+
     /// ⌘. and Escape once the page has left them alone (WebKit turns both into this command, so View ▸ Stop never sees its ⌘. while a page has
     /// the keyboard): they stop a loading page, as in every browser. With nothing loading the command goes on up as before.
     override public func cancelOperation(_ sender: Any?) {

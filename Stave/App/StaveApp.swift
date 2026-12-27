@@ -249,6 +249,9 @@ private struct TabSwitchItems: View {
             .standardShortcut(.nextTab, state: state, enabled: state.tabKeys.canSelectTab)
         Button(ShortcutText.title(.previousTab)) { delegate.selectAdjacentTab(-1) }
             .standardShortcut(.previousTab, state: state, enabled: state.tabKeys.canSelectTab)
+        Divider()
+        Button(state.tabSound.actionTitle) { delegate.toggleMuteTab() }
+            .disabled(!state.canMuteTab)
     }
 }
 

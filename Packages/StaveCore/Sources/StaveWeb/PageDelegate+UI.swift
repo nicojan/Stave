@@ -82,6 +82,21 @@ extension PageDelegate {
         return await events.prompt(tabID: tabID, origin: Self.dialogOrigin(of: frame), message: prompt, defaultText: defaultText)
     }
 
+    /// WebKit's private `beforeunload` question; there is no public one, and without an answer here WebKit leaves the page and its unsaved work.
+    /// WebKit asks only for a page the user has clicked or typed in. The page's own words are never shown, as in every browser.
+    @objc(_webView:runBeforeUnloadConfirmPanelWithMessage:initiatedByFrame:completionHandler:)
+    public func webView(_ webView: WKWebView, runBeforeUnloadConfirmPanelWithMessage message: String, initiatedBy frame: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void) {
+        guard isOpen, let events else { return completionHandler(true) }
+        let origin = Self.dialogOrigin(of: frame)
+        pendingDialogs += 1
+        Task { @MainActor in
+            let leave = await events.confirmLeave(tabID: tabID, origin: origin)
+            pendingDialogs -= 1
+            host?.leaveAnswered(tabID, leave: leave)
+            completionHandler(leave)
+        }
+    }
+
     public func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters, initiatedByFrame frame: WKFrameInfo) async -> [URL]? {
         guard isOpen, let events else { return nil }
         return await events.chooseFiles(tabID: tabID, allowsMultiple: parameters.allowsMultipleSelection, allowsDirectories: parameters.allowsDirectories)

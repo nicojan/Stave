@@ -63,14 +63,16 @@ public struct ShortcutRouter: Sendable {
         case drop
     }
 
-    /// The hidden shortcut last offered to a page. Seeing the same press again means the page left it alone.
-    private var offered: ShortcutPress?
+    /// The hidden shortcuts offered to a page and not seen again yet, oldest first. Seeing one again means the page left it alone. A slow page
+    /// can owe answers for several (⌘= held down); one it kept never comes back, so only the newest `offeredLimit` are remembered.
+    private var offered: [ShortcutPress] = []
+    private static let offeredLimit = 32
 
     public init() {}
 
     public mutating func route(_ entry: ShortcutEntry?, press: ShortcutPress, keyboard: KeyboardPlace) -> Route {
-        let wasOffered = offered == press
-        offered = nil
+        let wasOffered = offered.contains(press)
+        if wasOffered { offered = offered.filter { $0 != press } }
         guard let entry else { return .passOn }
         if press.isRepeat, entry.command.ignoresRepeats { return .drop }
         switch keyboard {
@@ -82,7 +84,7 @@ public struct ShortcutRouter: Sendable {
             // A shown key needs no help: WebKit resends what the page left alone, and the menus take it then.
             guard entry.isHidden else { return .passOn }
             if wasOffered { return .runHidden(entry) }
-            offered = press
+            offered = Array((offered + [press]).suffix(Self.offeredLimit))
             return .passOn
         }
     }

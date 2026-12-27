@@ -25,12 +25,16 @@ public protocol PageLifecycle: AnyObject {
     /// The tab is about to be archived: its page writes any title still waiting (the archive keeps the last title written). Told before the
     /// store closes the tab. Optional: the default does nothing.
     func tabWillClose(_ id: UUID)
+    /// The user wants the tab closed. False: its page asks about unsaved work first and closes the tab itself if the user agrees. Optional:
+    /// the default lets it close.
+    func tabMayClose(_ id: UUID) -> Bool
 }
 
 extension PageLifecycle {
     public func tabTakenOver(_ id: UUID) {}
     public func tabsLeftWithoutWindow(_ ids: [UUID]) {}
     public func tabWillClose(_ id: UUID) {}
+    public func tabMayClose(_ id: UUID) -> Bool { true }
 }
 
 /// What one browser window shows and does. Views read it and call it; every write goes through `perform(_:)`,
@@ -223,9 +227,10 @@ public final class BrowserWindowModel: CommandBarWindow {
     // MARK: - Selection
 
     /// Selects the tab, marks it active and claims its live page. `nil` clears the selection and releases the claim.
-    public func select(_ tabID: UUID?) {
+    /// `keepsKeyboard`: the user is walking along the sidebar with the arrows, which must keep the keyboard, also when the History view closes.
+    public func select(_ tabID: UUID?, keepsKeyboard: Bool = false) {
         guard let tabID else { clearSelection(); return }
-        hideHistory() // even the tab already selected: clicking it returns to its page
+        hideHistory(focusPage: !keepsKeyboard) // even the tab already selected: clicking it returns to its page
         guard Self.allTabs(in: snapshot).contains(where: { $0.id == tabID }) else {
             lastError = StoreErrorText.message(for: StoreError.notFound)
             return
@@ -278,6 +283,7 @@ public final class BrowserWindowModel: CommandBarWindow {
         guard let id = selectedTabID else { return }
         let previous = livePages.owner(of: id)
         livePages.bringHere(id, to: windowID)
+        requestFocus(.page)
         // Told only when the page really changed windows, so a question the old window had up for it can be dropped (decision 22).
         if let previous, previous != windowID { pages?.tabTakenOver(id) }
     }
@@ -443,17 +449,19 @@ public final class BrowserWindowModel: CommandBarWindow {
         if case .unloaded = result, livePages.owner(of: tabID) == nil { pages?.tabUnloaded(tabID) }
     }
 
-    /// ⌘W: closes what the highlighted row names. With a folder highlighted it does nothing.
-    public func closeSelectedTab() {
-        guard let id = SidebarKeys.closeShortcutTarget(highlight: sidebarHighlight, selected: selectedTabID) else { return }
-        close(id)
+    /// ⌘W: closes what the highlighted row names; with a folder highlighted it does nothing. While the page has the keyboard the sidebar's
+    /// highlight says nothing about what the user means, so it closes the selected tab.
+    public func closeSelectedTab(pageHasKeyboard: Bool = false) {
+        let highlighted = SidebarKeys.closeShortcutTarget(highlight: sidebarHighlight, selected: selectedTabID)
+        guard let id = pageHasKeyboard ? selectedTabID : highlighted else { return }
+        guard requestClose(id) else { return }
         if selectedTabID != nil { requestFocus(.page) } // the next tab's page, as in every browser; ⌫ in the list leaves the list its keyboard
     }
 
     /// ⌫: closes the highlighted tab row; with a folder or nothing highlighted it does nothing.
     public func closeHighlightedTab() {
         guard let id = SidebarKeys.deleteKeyTarget(highlight: sidebarHighlight) else { return }
-        close(id)
+        requestClose(id)
     }
 
     /// Runs a sidebar action on a tab or folder. Returns false for the actions that need a name first (`needsTitle`), which the view runs itself.
@@ -464,7 +472,7 @@ public final class BrowserWindowModel: CommandBarWindow {
         case (.unpin, .tab(let id)): unpin(id)
         case (.addToEssentials, .tab(let id)): makeEssential(id)
         case (.backToPinnedPage, .tab(let id)): resetPinned(id)
-        case (.closeTab, .tab(let id)): close(id)
+        case (.closeTab, .tab(let id)): requestClose(id)
         case (.removeFromPinned, .tab(let id)): remove(id) { removePinned($0) }
         case (.removeFromEssentials, .tab(let id)): remove(id) { removeEssential($0) }
         case (.moveUp, _), (.moveLeft, _): move(item, by: -1)
@@ -622,7 +630,10 @@ public final class BrowserWindowModel: CommandBarWindow {
     }
 
     /// Restores into this workspace and selects the tab.
-    public func restoreArchived(_ id: UUID) { restoreArchived(id, openedByUser: false) }
+    public func restoreArchived(_ id: UUID) {
+        restoreArchived(id, openedByUser: false)
+        requestFocus(.page)
+    }
 
     /// `openedByUser`: ⇧⌘T. The tab goes back where it stood, and the page host hears it (before the selection makes the page).
     func restoreArchived(_ id: UUID, openedByUser: Bool) {
@@ -652,6 +663,7 @@ public final class BrowserWindowModel: CommandBarWindow {
             if tab.isDrifted { actions.append(.resetPinnedTab) }
             actions.append(.closeTab)
             if !tab.url.isEmpty { actions.append(.copyAddress) }
+            if CleanLink.cleaned(tab.url) != tab.url { actions.append(.copyCleanAddress) }
         }
         actions += profiles.filter { $0.id != snapshot.profile.id }.map { .switchProfile(id: $0.id, name: $0.name) }
         actions += containers.map { .newTabInContainer(id: $0.id, name: $0.name) }
@@ -675,7 +687,6 @@ public final class BrowserWindowModel: CommandBarWindow {
             selectForUse(found.tab.id)
         case .archived(let archived):
             restoreArchived(archived.id)
-            requestFocus(.page)
         case .workspace(let workspace): switchWorkspace(to: workspace.id)
         case .action(let action): return run(action)
         }
@@ -731,11 +742,12 @@ public final class BrowserWindowModel: CommandBarWindow {
         case .importFromArc: return .showArcImport
         case .showArchive: return .showArchive
         case .toggleCompactMode: toggleCompactMode()
-        case .closeTab: if let id = selectedTabID { close(id) }
+        case .closeTab: if let id = selectedTabID { requestClose(id) }
         case .pinTab: if let id = selectedTabID { pin(id, folderID: nil) }
         case .unpinTab: if let id = selectedTabID { unpin(id) }
         case .resetPinnedTab: if let id = selectedTabID { resetPinned(id) }
         case .copyAddress: if let tab = selectedTab, !tab.url.isEmpty { return .copy(tab.url) }
+        case .copyCleanAddress: if let tab = selectedTab, !tab.url.isEmpty { return .copy(CleanLink.cleaned(tab.url)) }
         case .switchProfile(let id, _): switchProfile(to: id)
         case .newTabInContainer(let id, _): openTab(url: "", containerID: id)
         case .setContentBlocking(let on, _): return .setContentBlocking(on: on)
@@ -758,10 +770,12 @@ public final class BrowserWindowModel: CommandBarWindow {
     }
 
     /// Leaves the view and gives the keyboard back to the page, as Safari does. Nothing showing: nothing changes.
-    public func hideHistory() {
+    public func hideHistory() { hideHistory(focusPage: true) }
+
+    private func hideHistory(focusPage: Bool) {
         guard history != nil else { return }
         history = nil
-        requestFocus(.page)
+        if focusPage { requestFocus(.page) }
     }
 
     func requestFocus(_ target: WindowFocusTarget) {

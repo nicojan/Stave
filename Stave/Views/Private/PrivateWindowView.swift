@@ -36,7 +36,10 @@ struct PrivateWindowView: View {
                 done: { presenter.showSitePanelSheet = false }
             )
         }
-        .onChange(of: model.selectedTabID) { presenter.closeSitePanel() }
+        .onChange(of: model.selectedTabID) {
+            presenter.closeSitePanel()
+            presenter.closeCommandBar()
+        }
     }
 
     // MARK: - Sidebar
@@ -78,35 +81,39 @@ struct PrivateWindowView: View {
         List(selection: Binding(get: { model.selectedTabID }, set: { model.select($0) })) {
             ForEach(model.tabs) { tab in
                 row(tab).tag(tab.id)
-                    // A click goes to the page, keyboard included; arrow keys keep the list.
-                    .simultaneousGesture(TapGesture().onEnded {
-                        model.select(tab.id)
-                        focusSelectedPage()
-                    })
             }
         }
         .listStyle(.sidebar)
         .scrollContentBackground(.hidden)
         .focused($listFocused)
         .accessibilityLabel(PrivateWindowText.tabListLabel)
-        .onDeleteCommand { if let id = model.selectedTabID { model.close(id) } }
+        .onDeleteCommand { if let id = model.selectedTabID { model.requestClose(id) } }
         .onAppear { Task { listFocused = true } }
     }
 
     private func row(_ tab: PrivateTab) -> some View {
         let title = PrivateWindowText.title(for: tab)
         return HStack(spacing: 6) {
-            Favicon(url: tab.faviconURL) { Monogram(letter: DisplayText.monogram(url: tab.url, title: tab.title)) }
-            Text(title).lineLimit(1).truncationMode(.tail)
-            Spacer(minLength: 4)
-            Button { model.close(tab.id) } label: { Image(systemName: "xmark") }
+            HStack(spacing: 6) {
+                Favicon(url: tab.faviconURL) { Monogram(letter: DisplayText.monogram(url: tab.url, title: tab.title)) }
+                Text(title).lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 4)
+            }
+            .contentShape(Rectangle())
+            // A click goes to the page, keyboard included; arrow keys keep the list, and the buttons beside this are their own.
+            .simultaneousGesture(TapGesture().onEnded {
+                model.select(tab.id)
+                focusSelectedPage()
+            })
+            TabSoundButton(control: TabSoundControl(sound: { pageHost.sound(of: $0) }, toggle: { pageHost.toggleMute($0) }), tabID: tab.id, title: title)
+            Button { model.requestClose(tab.id) } label: { Image(systemName: "xmark") }
                 .buttonStyle(.borderless)
                 .accessibilityLabel(PrivateWindowText.closeTabLabel)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
         .contextMenu {
-            Button(PrivateWindowText.closeTabLabel) { model.close(tab.id) }
+            Button(PrivateWindowText.closeTabLabel) { model.requestClose(tab.id) }
         }
     }
 

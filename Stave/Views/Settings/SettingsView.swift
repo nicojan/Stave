@@ -82,6 +82,11 @@ struct GeneralPane: View {
                     ForEach([NewTabEdge.top, .bottom], id: \.self) { Text(SettingsCopy.newTabEdgeChoice($0)).tag($0) }
                 }
                 .accessibilityLabel(SettingsCopy.newTabEdgeTitle)
+                Toggle(isOn: Binding(get: { settings.blocksAutoplay }, set: { settings.setBlocksAutoplay($0) })) {
+                    Text(SettingsCopy.blocksAutoplayTitle)
+                    Text(SettingsCopy.blocksAutoplayNote)
+                }
+                .accessibilityLabel(SettingsCopy.blocksAutoplayTitle)
             }
             if let historyRetention = state.historyRetention {
                 Picker(HistoryRetention.settingTitle, selection: Binding(get: { historyRetention.retention }, set: { historyRetention.set($0) })) {

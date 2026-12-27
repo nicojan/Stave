@@ -196,6 +196,10 @@ final class FakeEvents: PageEvents {
     func confirm(tabID: UUID, origin: String?, message: String) async -> Bool { dialogOrigins.append(origin); return confirmAnswer }
     func prompt(tabID: UUID, origin: String?, message: String, defaultText: String?) async -> String? { dialogOrigins.append(origin); return promptAnswer }
     func chooseFiles(tabID: UUID, allowsMultiple: Bool, allowsDirectories: Bool) async -> [URL]? { chosenFiles }
+    /// How often "Leave this page?" was asked, and the answer given.
+    var leaveQuestions = 0
+    var leaveAnswer = false
+    func confirmLeave(tabID: UUID, origin: String?) async -> Bool { leaveQuestions += 1; return leaveAnswer }
     /// False: no owner can be found for the page, so its downloads are refused.
     var hasOwner = true
     func downloadOwner(tabID: UUID) -> DownloadOwner? { hasOwner ? .profile(tabID) : nil }

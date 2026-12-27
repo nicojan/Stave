@@ -39,6 +39,13 @@ public final class PageDialogCoordinator {
         return reply.text ?? ""
     }
 
+    /// "Leave this page?"; false (stay) when the user cancels or the question is dropped. It skips the page's gate: a page whose dialogs were
+    /// stopped may still hold work the user would lose, and it can only ask when the user is leaving.
+    public func leave(tabID: UUID, origin: String?, isStale: @escaping () -> Bool) async -> Bool {
+        let request = DialogRequest(kind: .leave, origin: origin, message: PageText.leaveDetail, offerToStop: false)
+        return await queues.askDialog(tabID: tabID, request: request, isStale: isStale)?.accepted ?? false
+    }
+
     /// What was typed in a hidden tab's prompt, for the question it was typed for only: a later prompt (maybe from another site) never
     /// starts with it.
     public func draft(for tabID: UUID, request: DialogRequest) -> String? {

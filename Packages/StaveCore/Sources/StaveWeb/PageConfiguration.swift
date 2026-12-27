@@ -43,13 +43,17 @@ public enum PageConfiguration {
         applicationName: String,
         messageHandler: WKScriptMessageHandler,
         fileLinkHandler: WKScriptMessageHandler,
-        developerExtras: Bool = true
+        developerExtras: Bool = true,
+        blocksAutoplay: Bool = true
     ) -> WKWebViewConfiguration {
         let configuration = WKWebViewConfiguration()
         if developerExtras { enableDeveloperExtras(configuration) }
         configuration.websiteDataStore = store
         configuration.applicationNameForUserAgent = applicationName
         configuration.preferences.isElementFullscreenEnabled = true
+        enablePictureInPicture(configuration)
+        // Sound waits for a click in the page; silent video still plays by itself, as in Safari and Firefox.
+        configuration.mediaTypesRequiringUserActionForPlayback = blocksAutoplay ? .audio : []
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         let content = WKUserContentController()
         content.addUserScript(WKUserScript(source: faviconScript, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: faviconWorld))
@@ -59,6 +63,14 @@ public enum PageConfiguration {
         for list in ruleLists { content.add(list) }
         configuration.userContentController = content
         return configuration
+    }
+
+    /// Picture in Picture is off in a web view until WebKit's private `allowsPictureInPictureMediaPlayback` preference is set (measured on macOS
+    /// 27: without it no video supports the mode). Where the private setter is missing, nothing is set.
+    static func enablePictureInPicture(_ configuration: WKWebViewConfiguration) {
+        let preferences = configuration.preferences
+        guard preferences.responds(to: NSSelectorFromString("_setAllowsPictureInPictureMediaPlayback:")) else { return }
+        preferences.setValue(true, forKey: "allowsPictureInPictureMediaPlayback")
     }
 
     /// WebKit's private `developerExtrasEnabled` preference: Inspect Element in the page menu and the in-app Web Inspector (decision 14),

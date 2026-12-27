@@ -246,7 +246,7 @@ final class PagePrompts: PageQuestionWindow {
     /// window can ask now; a tab hidden while it is up sends it back to waiting, keeping what was typed in a prompt.
     func showDialog(tabID: UUID, request: DialogRequest, finish: @escaping (WaitingQuestions<DialogReply>.Result) -> Void) -> Bool {
         let alert = NSAlert()
-        alert.messageText = PageText.dialogHeading(origin: request.origin)
+        alert.messageText = request.kind == .leave ? PageText.leaveQuestion : PageText.dialogHeading(origin: request.origin)
         alert.informativeText = PageText.dialogMessage(request.message)
         if request.offerToStop {
             alert.showsSuppressionButton = true
@@ -262,7 +262,7 @@ final class PagePrompts: PageQuestionWindow {
             alert.window.initialFirstResponder = input
             field = input
         }
-        alert.addButton(withTitle: PageText.okButton)
+        alert.addButton(withTitle: request.kind == .leave ? PageText.leaveButton : PageText.okButton)
         if request.kind != .alert { alert.addButton(withTitle: PageText.cancelButton) }
         let shown = showQueued(alert, tabID: tabID, kind: .dialog, finish: { [center] (result: WaitingQuestions<DialogReply>.Result) in
             // What was typed survives a send back (the user hid the tab mid-answer), tied to this question; any other ending drops it.

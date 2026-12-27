@@ -14,6 +14,8 @@ struct SidebarView: View {
     let makeSitePanel: (@escaping () -> Void) -> SitePanel
     /// The app's downloads; the bottom bar shows this profile's.
     let downloads: DownloadList
+    /// Each tab's sound, for the speaker on its row or tile.
+    let sound: TabSoundControl
 
     @FocusState private var listFocused: Bool
     @State private var dismissedErrorID: Int?
@@ -43,8 +45,8 @@ struct SidebarView: View {
                     .padding(.horizontal, 10).padding(.bottom, 8)
                 if !model.snapshot.essentials.isEmpty {
                     EssentialsGrid(
-                        model: model, drag: drag,
-                        select: { model.select($0) }, perform: { request($0, on: .tab($1)) }
+                        model: model, drag: drag, sound: sound,
+                        select: { model.clickSidebarRow(.tab($0)) }, perform: { request($0, on: .tab($1)) }
                     )
                     .padding(.horizontal, 10).padding(.bottom, 8)
                 } else if drag.isDraggingTab {
@@ -68,6 +70,8 @@ struct SidebarView: View {
         }
         .onChange(of: model.isCompact) { _, compact in
             // A hidden sidebar must not keep the keyboard; showing it again gives the list the focus back.
+            // A page the user is typing in keeps the keyboard either way.
+            if presenter.pageHasKeyboard(), presenter.focusSelectedPage() { return }
             listFocused = !compact
         }
         .onChange(of: model.snapshot.workspace.id) {
@@ -156,7 +160,7 @@ struct SidebarView: View {
             model.sidebarHighlight = model.selectedTabID.map { .tab($0) }
         }
         .onChange(of: model.sidebarHighlight) { _, new in
-            if case .tab(let id)? = new { model.select(id) }
+            if case .tab(let id)? = new { model.select(id, keepsKeyboard: true) }
         }
         .onChange(of: model.selectedTabID) { _, new in
             if let new { model.sidebarHighlight = .tab(new) } else if case .tab? = model.sidebarHighlight { model.sidebarHighlight = nil }
@@ -166,11 +170,9 @@ struct SidebarView: View {
     private func rowView(_ row: SidebarRow) -> some View {
         SidebarRowView(
             row: row, actions: SidebarMenus.actions(for: row, in: model.snapshot), moves: moveMenu(for: row.id),
-            setFolderOpen: { model.setFolderOpen($0, $1) }, perform: { request($0, on: $1) }
+            sound: sound, setFolderOpen: { model.setFolderOpen($0, $1) }, clicked: { model.clickSidebarRow(row.id) }, perform: { request($0, on: $1) }
         )
         .tag(row.id)
-        // Alongside the list's own selection: a click on the row already highlighted changes no selection, yet must still leave History.
-        .simultaneousGesture(TapGesture().onEnded { model.clickSidebarRow(row.id) })
         .sidebarRowDrop(model: model, drag: drag, row: row)
     }
 

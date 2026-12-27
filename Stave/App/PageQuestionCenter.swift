@@ -66,6 +66,12 @@ final class PageQuestionCenter {
         return await dialogs.prompt(tabID: tabID, page: page, navigation: page.commitCount, origin: origin, message: message, defaultText: defaultText, isStale: isStale)
     }
 
+    /// "Leave this page?" (`beforeunload`): false, staying, when the question is dropped.
+    func confirmLeave(pageHost: PageHost, tabID: UUID, origin: String?) async -> Bool {
+        guard let isStale = staleCheck(pageHost: pageHost, tabID: tabID) else { return true }
+        return await dialogs.leave(tabID: tabID, origin: origin, isStale: isStale)
+    }
+
     /// Held JavaScript dialogs of a tab no window shows any more are answered with their safe values (its window closed).
     func cancelDialogs(tabID: UUID) { dialogs.cancelDialogs(tabID: tabID) }
 

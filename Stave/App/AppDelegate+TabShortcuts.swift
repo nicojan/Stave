@@ -47,6 +47,12 @@ extension AppDelegate {
         controller.model.pinSelectedTab()
     }
 
+    /// Tab ▸ Mute Tab / Unmute Tab, for the key window's shown page. No shortcut: ⌃M, Firefox's, is New Slide in Google Slides.
+    func toggleMuteTab() {
+        guard menuState.canMuteTab, let page = keyPrivate?.shownPage ?? keyController?.shownPage else { return }
+        environment?.pageHost.toggleMute(page.tabID)
+    }
+
     /// ⌥⌘L: opens or closes the key window's downloads popover while it has downloads.
     func showDownloads() {
         guard let environment else { return }

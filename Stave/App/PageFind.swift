@@ -17,11 +17,14 @@ final class PageFind {
     @ObservationIgnored private weak var window: NSWindow?
     @ObservationIgnored private let shownPage: () -> LivePage?
     @ObservationIgnored private let focusPage: (UUID) -> Void
+    /// Calls off a page still about to take the keyboard, which would take it from the bar's field.
+    @ObservationIgnored private let cancelFocus: () -> Void
 
-    init(window: NSWindow, shownPage: @escaping () -> LivePage?, focusPage: @escaping (UUID) -> Void) {
+    init(window: NSWindow, shownPage: @escaping () -> LivePage?, focusPage: @escaping (UUID) -> Void, cancelFocus: @escaping () -> Void) {
         self.window = window
         self.shownPage = shownPage
         self.focusPage = focusPage
+        self.cancelFocus = cancelFocus
     }
 
     /// The bar of the page this window shows (hidden with the last text when there is none), for the menus.
@@ -35,6 +38,7 @@ final class PageFind {
     func show() {
         guard let tabID = shownPage()?.tabID else { return }
         sessions.update(tabID) { $0.show() }
+        cancelFocus()
         window?.makeFirstResponder(nil) // the web view keeps the keyboard otherwise; the field takes it on the next turn
         focusPending = tabID
         fieldFocus += 1

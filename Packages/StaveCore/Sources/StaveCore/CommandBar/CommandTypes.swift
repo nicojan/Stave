@@ -41,7 +41,7 @@ public struct CommandCandidates: Equatable, Sendable {
 
 public enum CommandAction: Equatable, Sendable {
     case newWorkspace, newProfile, newWindow, toggleCompactMode, importFromArc, showArchive
-    case closeTab, pinTab, unpinTab, resetPinnedTab, copyAddress
+    case closeTab, pinTab, unpinTab, resetPinnedTab, copyAddress, copyCleanAddress
     case switchProfile(id: UUID, name: String), newTabInContainer(id: UUID, name: String)
     /// Turns content blocking on or off for the selected page's site.
     case setContentBlocking(on: Bool, host: String)
@@ -59,6 +59,7 @@ public enum CommandAction: Equatable, Sendable {
         case .unpinTab: "Unpin Tab"
         case .resetPinnedTab: "Back to Pinned Page"
         case .copyAddress: "Copy Address"
+        case .copyCleanAddress: "Copy Address Without Tracking"
         case .switchProfile(_, let name): "Switch to \(name)"
         case .newTabInContainer(_, let name): "New Tab in \(name)"
         case .setContentBlocking(let on, let host): "Turn \(on ? "On" : "Off") Content Blocking for \(host)"

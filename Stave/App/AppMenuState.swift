@@ -52,6 +52,9 @@ final class AppMenuState {
     var autoArchive: AutoArchiveSetting?
     /// ⌘1–9, ⌃Tab, ⇧⌘T and ⌥⌘L for the key window (`TabShortcutMenuState`); ⌘D is `pageMenu.canPinSelected`.
     var tabKeys = TabShortcutMenuState.disabled
+    /// Tab ▸ Mute Tab or Unmute Tab for the key window's shown page, and whether it can be.
+    var tabSound = TabSound.silent
+    var canMuteTab = false
     /// Debug ▸ Crash Page Process: a page is shown and WebKit has the method.
     var canCrashPage = false
     func isEnabled(_ command: MenuCommand) -> Bool { MenuCommandGate.isEnabled(command, busy: isBusy) }

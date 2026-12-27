@@ -27,7 +27,7 @@ struct BrowserWindowView: View {
     var body: some View {
         CompactContainer(
             isCompact: model.isCompact, sidebarWidth: sidebarWidth, presenter: presenter,
-            sidebar: { SidebarView(model: model, presenter: presenter, openCommandBar: { presenter.openCommandBar($0, for: model) }, liveURL: liveURL, makeSitePanel: sitePanel, downloads: downloads) },
+            sidebar: { SidebarView(model: model, presenter: presenter, openCommandBar: { presenter.openCommandBar($0, for: model) }, liveURL: liveURL, makeSitePanel: sitePanel, downloads: downloads, sound: TabSoundControl(sound: { pageHost.sound(of: $0) }, toggle: { pageHost.toggleMute($0) })) },
             divider: { divider },
             content: { PageArea(model: model, pageHost: pageHost, state: pageViewState, actions: pageActions) }
         )
@@ -51,7 +51,10 @@ struct BrowserWindowView: View {
         .onChange(of: model.snapshot.workspace.id) { presenter.closeCommandBar() }
         .onChange(of: model.snapshot.profile.id) { presenter.closeCommandBar() }
         // The panel belongs to the tab it opened on (popover and sheet): another tab selected closes it (R2-L4).
-        .onChange(of: model.selectedTabID) { presenter.closeSitePanel() }
+        .onChange(of: model.selectedTabID) {
+            presenter.closeSitePanel()
+            presenter.closeCommandBar() // ⌃Tab or ⌘2 with the bar open: the bar was about the tab just left
+        }
     }
 
     /// The per-site panel for the selected tab, for the popover and the sheet alike; it closes itself when the page leaves its site.

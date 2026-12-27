@@ -35,6 +35,8 @@ public enum SettingsCopy {
     // General
     public static let newTabEdgeTitle = "New tabs open at"
     public static func newTabEdgeChoice(_ edge: NewTabEdge) -> String { edge == .top ? "The top" : "The bottom" }
+    public static let blocksAutoplayTitle = "Stop media with sound from playing by itself"
+    public static let blocksAutoplayNote = "Applies to pages opened from now on."
     // Tabs
     public static let archiveTrimTitle = "Archived tabs are removed"
     public static let archiveTrimValue = "After 30 days"
@@ -93,6 +95,7 @@ public enum SettingsCopy {
                 ExternalOpenText.defaultBrowserButton(isDefault: false).title, ExternalOpenText.defaultBrowserButton(isDefault: true).title,
                 ExternalOpenText.linkTargetTitle, SearchEngineSetting.title, newTabEdgeTitle,
                 newTabEdgeChoice(.top), newTabEdgeChoice(.bottom), HistoryRetention.settingTitle, DownloadListRetention.settingTitle,
+                blocksAutoplayTitle, blocksAutoplayNote,
             ]
         case .tabs:
             [WorkspaceShortcutsSetting.title, CompactModeSetting.title, archiveTrimTitle, archiveTrimValue, AutoArchiveAfter.settingTitle]

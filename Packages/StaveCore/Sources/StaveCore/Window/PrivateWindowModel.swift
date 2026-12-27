@@ -73,6 +73,11 @@ public final class PrivateWindowModel {
         pages?.tabClosed(id)
     }
 
+    /// The user closes a tab; its page may ask about unsaved work first (`PageLifecycle.tabMayClose`).
+    public func requestClose(_ id: UUID) {
+        if pages?.tabMayClose(id) ?? true { close(id) }
+    }
+
     /// Selects a tab (nil for none); an ID that is no tab here is ignored. The tab that was shown is told it was deselected.
     public func select(_ id: UUID?) {
         guard id != selectedTabID else { return }

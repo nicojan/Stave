@@ -34,5 +34,7 @@ public enum SettingKeys {
     public static let pendingStoreRemovals = SettingKey<[UUID]>(name: "pendingStoreRemovals", defaultValue: [])
     /// Stores whose removal succeeded and that the next launch checks against WebKit's listing before they are forgotten (R2-H1).
     public static let storeRemovalsToVerify = SettingKey<[UUID]>(name: "storeRemovalsToVerify", defaultValue: [])
+    /// "Stop media with sound from playing by itself": on by default, as in Safari and Firefox.
+    public static let blocksAutoplay = SettingKey<Bool>(name: "blocksAutoplay", defaultValue: true)
     public static let sidebarWidth = SettingKey<Double>(name: "sidebarWidth", defaultValue: 260)
 }

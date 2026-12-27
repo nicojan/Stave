@@ -14,6 +14,8 @@ public struct PageStatusSummary: Equatable, Sendable {
     public var isBlank: Bool
     /// The page's `pageZoom`.
     public var zoom: Double
+    /// Pinched larger on the trackpad, which Actual Size undoes too.
+    public var isPinchZoomed: Bool
     /// WebKit's in-app inspector is there for this page (its private piece exists and the page has developer extras).
     public var inspectorAvailable: Bool
     /// The inspector can open on the page's source.
@@ -28,11 +30,12 @@ public struct PageStatusSummary: Equatable, Sendable {
     public init(
         isLoading: Bool = false, canGoBack: Bool = false, canGoForward: Bool = false, hasPage: Bool = false, blockingOn: Bool? = nil,
         hasFailure: Bool = false, isBlank: Bool = false, zoom: Double = ZoomLevels.defaultLevel, inspectorAvailable: Bool = false,
-        sourceAvailable: Bool = false, selectedSection: SlotSection? = nil, isPrivate: Bool = false, hasSite: Bool = false
+        sourceAvailable: Bool = false, selectedSection: SlotSection? = nil, isPrivate: Bool = false, hasSite: Bool = false,
+        isPinchZoomed: Bool = false
     ) {
         self.isLoading = isLoading; self.canGoBack = canGoBack; self.canGoForward = canGoForward
         self.hasPage = hasPage; self.blockingOn = blockingOn
-        self.hasFailure = hasFailure; self.isBlank = isBlank; self.zoom = zoom
+        self.hasFailure = hasFailure; self.isBlank = isBlank; self.zoom = zoom; self.isPinchZoomed = isPinchZoomed
         self.inspectorAvailable = inspectorAvailable; self.sourceAvailable = sourceAvailable
         self.selectedSection = selectedSection; self.isPrivate = isPrivate; self.hasSite = hasSite
     }
@@ -87,7 +90,7 @@ public struct PageMenuState: Equatable, Sendable {
             canPrint: hasContent,
             canZoomIn: hasContent && ZoomLevels.canZoomIn(from: status.zoom),
             canZoomOut: hasContent && ZoomLevels.canZoomOut(from: status.zoom),
-            canResetZoom: hasContent && !ZoomLevels.isDefault(status.zoom),
+            canResetZoom: hasContent && (!ZoomLevels.isDefault(status.zoom) || status.isPinchZoomed),
             canInspect: visible && status.inspectorAvailable,
             canShowSource: hasContent && status.sourceAvailable,
             canPinSelected: hasContent && status.selectedSection == .regular && !status.isPrivate,

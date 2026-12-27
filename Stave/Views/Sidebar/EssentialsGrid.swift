@@ -6,6 +6,7 @@ import StaveCore
 struct EssentialsGrid: View {
     let model: BrowserWindowModel
     let drag: SidebarDragState
+    let sound: TabSoundControl
     let select: (UUID) -> Void
     let perform: (SidebarAction, UUID) -> Void
 
@@ -38,6 +39,7 @@ struct EssentialsGrid: View {
         .accessibilityLabel(SidebarLabels.essential(title: tab.title, url: tab.url))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .sidebarActions(SidebarMenus.actions(forEssential: tab, in: model.snapshot)) { perform($0, tab.id) }
+        .overlay(alignment: .topTrailing) { TabSoundButton(control: sound, tabID: tab.id, title: title).padding(3) }
         .modifier(EssentialTileDrop(model: model, drag: drag, tab: tab, index: index, count: essentials.count))
     }
 }

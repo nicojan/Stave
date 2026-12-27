@@ -79,6 +79,16 @@ public final class PageHost {
     /// Set by the app: whether the tab's page has pop-ups open, which keeps it from hibernating (ruling R14).
     @ObservationIgnored public var hasOpenPopups: @MainActor (UUID) -> Bool = { _ in false }
 
+    /// Set by the app: whether new pages may play sound only after a click.
+    @ObservationIgnored public var blocksAutoplay: @MainActor () -> Bool = { true }
+    /// The tabs the user muted, kept while Stave runs (`PageHost+Sound`).
+    @ObservationIgnored var mutedTabs: Set<UUID> = []
+    /// The tabs whose page was asked whether it may close, and the current wait's token (`PageHost+Closing`).
+    @ObservationIgnored var closingTabs: [UUID: UUID] = [:]
+    /// Seams for tests: asks WebKit to close a page (true: nothing to wait for), and how long it may take to answer.
+    @ObservationIgnored var closeAsker: @MainActor (WKWebView) -> Bool = PageHost.tryClose
+    @ObservationIgnored var closeLimit: Duration = .seconds(1)
+
     public init(stores: WebDataStores, contentBlocker: ContentBlockerManager, siteSettings: SiteSettingsSource, applicationName: String, now: @escaping () -> Date = Date.init) {
         self.stores = stores
         self.contentBlocker = contentBlocker
@@ -99,7 +109,8 @@ public final class PageHost {
             applicationName: applicationName,
             messageHandler: faviconRelay,
             fileLinkHandler: fileLinkRelay,
-            developerExtras: request.siteSettingsProfileID != nil || Self.privateWindowsInspect
+            developerExtras: request.siteSettingsProfileID != nil || Self.privateWindowsInspect,
+            blocksAutoplay: blocksAutoplay()
         )
         let webView = PageWebView(frame: .zero, configuration: configuration)
         webView.now = now
@@ -201,6 +212,7 @@ public final class PageHost {
     /// Flushes pending state, snapshots the page (kept only while a window still shows the tab, see `storeSnapshot`), then tears it down,
     /// within `snapshotTimeout` whatever the snapshot does.
     public func unload(_ tabID: UUID) {
+        closingTabs[tabID] = nil
         guard let page = pages.removeValue(forKey: tabID) else { return }
         events?.cancelWaitingQuestions(tabID: tabID)
         delegates[tabID]?.refuseWaitingDownloads()
@@ -214,6 +226,8 @@ public final class PageHost {
     /// Ends the page without flushing: its tab is gone, so nothing more is written for it.
     /// The snapshot goes too, also for a page hibernation already unloaded (which `unload` left a snapshot for).
     public func close(_ tabID: UUID) {
+        mutedTabs.remove(tabID)
+        closingTabs[tabID] = nil
         dropSnapshot(tabID)
         snapshotTokens[tabID] = nil
         guard let page = pages.removeValue(forKey: tabID) else { return }
@@ -470,7 +484,10 @@ public final class PageHost {
     public func zoomOut(_ tabID: UUID) { changeZoom(tabID) { ZoomLevels.previous(before: $0) } }
 
     /// View ▸ Actual Size (⌘0): 100 %, and the site's stored zoom is removed.
-    public func resetZoom(_ tabID: UUID) { changeZoom(tabID) { _ in ZoomLevels.defaultLevel } }
+    public func resetZoom(_ tabID: UUID) {
+        pages[tabID]?.webView.magnification = 1
+        changeZoom(tabID) { _ in ZoomLevels.defaultLevel }
+    }
 
     /// Sets the page's zoom, keeps it for its site (100 % keeps nothing; a page with no web site keeps nothing), and moves the other open
     /// pages of that site and profile (or private session) to it at once, as Chrome does.
@@ -651,6 +668,8 @@ public final class PageHost {
         page.status.failure = failure
     }
 
+    func hasPendingDialog(_ tabID: UUID) -> Bool { (delegates[tabID]?.pendingDialogs ?? 0) > 0 }
+
     private func installDelegate(on page: LivePage) {
         let delegate = PageDelegate(page: page, host: self, events: nil)
         delegates[page.tabID] = delegate
@@ -661,6 +680,7 @@ public final class PageHost {
     private func insert(_ page: LivePage) {
         page.scheduleTitleFlush = titleScheduler
         pages[page.tabID] = page
+        if mutedTabs.contains(page.tabID) { page.setMuted(true) }
         startHibernationIfNeeded()
     }
 

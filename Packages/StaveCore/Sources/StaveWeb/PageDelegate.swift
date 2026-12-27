@@ -67,6 +67,8 @@ extension QuestionAnswer {
     func alert(tabID: UUID, origin: String?, message: String) async
     func confirm(tabID: UUID, origin: String?, message: String) async -> Bool
     func prompt(tabID: UUID, origin: String?, message: String, defaultText: String?) async -> String?
+    /// "Leave this page?": the page has unsaved work and is closing, reloading or going elsewhere. False keeps it.
+    func confirmLeave(tabID: UUID, origin: String?) async -> Bool
     func chooseFiles(tabID: UUID, allowsMultiple: Bool, allowsDirectories: Bool) async -> [URL]?
     /// Whose downloads list the page's download joins. Nil: no owner can be found, and the download is refused.
     func downloadOwner(tabID: UUID) -> DownloadOwner?
@@ -266,8 +268,15 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
 
     // MARK: Navigation
 
-    public func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async -> WKNavigationActionPolicy {
-        decide(NavigationRequest(navigationAction))
+    public func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, preferences: WKWebpagePreferences) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
+        let request = NavigationRequest(navigationAction)
+        let policy = decide(request)
+        // A public site's `http` address is tried over `https` first; WebKit goes back to `http` by itself when that fails.
+        if #available(macOS 15.2, *), policy == .allow, !request.targetsNewWindow,
+           HTTPSUpgrade.applies(to: request.url, isMainFrame: request.isMainFrame, method: navigationAction.request.httpMethod ?? "GET") {
+            preferences.preferredHTTPSNavigationPolicy = .automaticFallbackToHTTP
+        }
+        return (policy, preferences)
     }
 
     func decide(_ navigation: NavigationRequest) -> WKNavigationActionPolicy {

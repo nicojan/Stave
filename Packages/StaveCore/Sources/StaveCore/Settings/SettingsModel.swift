@@ -162,6 +162,17 @@ public final class SettingsModel {
         perform(.general) { try store.setSetting(SettingKeys.newTabEdge, edge) }
     }
 
+    public var blocksAutoplay: Bool {
+        _ = revision.value
+        return (try? store.setting(SettingKeys.blocksAutoplay)) ?? SettingKeys.blocksAutoplay.defaultValue
+    }
+
+    /// Pages already open keep the rule they were made with.
+    public func setBlocksAutoplay(_ blocks: Bool) {
+        guard blocks != blocksAutoplay else { return }
+        perform(.general) { try store.setSetting(SettingKeys.blocksAutoplay, blocks) }
+    }
+
     // MARK: Helpers
 
     private func perform(_ pane: SettingsPane, _ work: () throws -> Void) {

@@ -110,6 +110,13 @@ public final class LivePage {
     /// The page's zoom (`pageZoom`), set only through `setZoom` so the menus can follow it (decision 12).
     public private(set) var zoom = ZoomLevels.defaultLevel
 
+    /// The page is making sound now (muted or not), and whether the user muted it (`PageHost.toggleMute`).
+    public private(set) var isPlayingAudio = false
+    public private(set) var isMuted = false
+    /// The page is pinched larger than its size.
+    public private(set) var isPinchZoomed = false
+    @ObservationIgnored private var audioObserver: PlayingAudioObserver?
+
     @ObservationIgnored weak var writer: PageWriter?
     @ObservationIgnored private var recorder: PageRecorder
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
@@ -182,6 +189,13 @@ public final class LivePage {
         lastShownAt = now()
         blockingHost = SiteHost.normalized(request.url)
         observe()
+        // Two-finger swipe back and forward, and pinch to zoom, as in every Mac browser. Both are off in a plain web view.
+        webView.allowsBackForwardNavigationGestures = true
+        webView.allowsMagnification = true
+        audioObserver = PlayingAudioObserver(webView: webView) { [weak self] playing in
+            guard let self, !isClosed, isPlayingAudio != playing else { return }
+            isPlayingAudio = playing
+        }
         (webView as? PageWebView)?.onUserAction = { [weak self] in self?.userActed() }
         (webView as? PageWebView)?.onUserReload = { [weak self] in self?.userStartedLoad() }
     }
@@ -252,6 +266,7 @@ public final class LivePage {
     func committed() {
         guard !isClosed else { return }
         commitCount += 1
+        (webView as? PageWebView)?.hasCrashed = false
         restorePending = false
         holdsWrites = false
         status.failure = nil
@@ -285,6 +300,11 @@ public final class LivePage {
         writer.updateVisitTitle(profileID: profileID, url: url, title: title)
     }
 
+    func setMuted(_ muted: Bool) {
+        isMuted = muted
+        PageMute.set(muted, on: webView)
+    }
+
     func setZoom(_ level: Double) {
         zoom = level
         webView.pageZoom = level
@@ -313,6 +333,7 @@ public final class LivePage {
     /// The web content process ended. Shown as crashed; nothing is written until a new load commits.
     func processTerminated() {
         guard !isClosed else { return }
+        (webView as? PageWebView)?.hasCrashed = true
         holdsWrites = true
         restorePending = false
         status.failure = .crashed
@@ -368,6 +389,8 @@ public final class LivePage {
     func close() {
         recorder.close()
         isClosed = true
+        audioObserver?.stop()
+        audioObserver = nil
         observations.forEach { $0.invalidate() }
         observations = []
         writer = nil
@@ -404,6 +427,12 @@ public final class LivePage {
             },
             webView.observe(\.canGoForward, options: [.new]) { [weak self] _, _ in
                 MainActor.assumeIsolated { self?.updateNavigationState() }
+            },
+            webView.observe(\.magnification, options: [.new]) { [weak self] webView, _ in
+                MainActor.assumeIsolated {
+                    let pinched = webView.magnification > 1
+                    if let self, self.isPinchZoomed != pinched { self.isPinchZoomed = pinched }
+                }
             },
         ]
     }

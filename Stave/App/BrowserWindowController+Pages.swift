@@ -106,7 +106,8 @@ extension BrowserWindowController: PageLifecycle {
         focusTask = Task { @MainActor [weak self] in
             for _ in 0..<40 {
                 try? await Task.sleep(for: .milliseconds(25))
-                guard let self, !Task.isCancelled, !self.isClosed, let page = self.pageHost.existingPage(tabID) else { return }
+                guard let self, !Task.isCancelled, !self.isClosed, self.sidebarPresenter.commandBar == nil,
+                      let page = self.pageHost.existingPage(tabID) else { return }
                 if page.webView.window === self.window {
                     self.window.makeFirstResponder(page.webView)
                     return
@@ -203,6 +204,9 @@ extension BrowserWindowController: PageLifecycle {
 
     /// The store is about to archive the tab: its pending title is written first, so the archive keeps it.
     func tabWillClose(_ id: UUID) { pageHost.flushTitle(id) }
+
+    /// The user closes the tab: its page may hold unsaved work, and is asked first.
+    func tabMayClose(_ id: UUID) -> Bool { pageHost.mayClose(id) }
 
     /// This window closed and no window shows these tabs: a JavaScript dialog one of them waits on is answered with its safe value, since
     /// nothing will ever show it.

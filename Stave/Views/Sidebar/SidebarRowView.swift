@@ -9,7 +9,10 @@ struct SidebarRowView: View {
     let actions: [SidebarAction]
     /// Move to Workspace for a tab row (`BrowserWindowModel.moveTargets`); none for a folder.
     var moves: MoveToWorkspaceMenu = .none
+    let sound: TabSoundControl
     let setFolderOpen: (UUID, Bool) -> Void
+    /// A click on the row itself, never on one of its buttons.
+    let clicked: () -> Void
     let perform: (SidebarAction, SidebarItemID) -> Void
 
     var body: some View {
@@ -23,9 +26,14 @@ struct SidebarRowView: View {
                     Circle().fill(Color(hex: hex)).frame(width: 7, height: 7).accessibilityHidden(true)
                 }
             }
+            .contentShape(Rectangle())
+            // Alongside the list's own selection: a click on the row already highlighted changes no selection, yet must still leave History and
+            // give the page the keyboard.
+            .simultaneousGesture(TapGesture().onEnded(clicked))
             .accessibilityElement(children: .combine)
             .accessibilityLabel(row.accessibilityLabel)
             .sidebarAccessibilityActions(actions, moves: moves) { perform($0, row.id) }
+            if case .tab(let id) = row.id { TabSoundButton(control: sound, tabID: id, title: row.title) }
             if case .pinnedTab(drifted: true) = row.kind {
                 Button { perform(.backToPinnedPage, row.id) } label: {
                     Image(systemName: "arrow.uturn.backward").font(.caption)

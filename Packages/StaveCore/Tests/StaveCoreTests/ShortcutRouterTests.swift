@@ -62,13 +62,25 @@ struct ShortcutRouterTests {
         #expect(router.route(two, press: press(at: 3), keyboard: .page) == .runHidden(two))
     }
 
-    /// A press offered to a page is not taken for a returned one after any other key.
-    @Test func anotherKeyInBetweenForgetsTheOffer() throws {
+    /// A slow page answers late: presses overlap, with each other and with plain typing, and none is lost.
+    @Test func overlappingPressesAllCount() throws {
         var router = ShortcutRouter()
-        let two = try entry("2")
-        _ = router.route(two, press: press(), keyboard: .page)
-        _ = router.route(nil, press: press(at: 1.5, code: 0, []), keyboard: .page)
-        #expect(router.route(two, press: press(), keyboard: .page) == .passOn)
+        let zoom = try entry("=")
+        #expect(router.route(zoom, press: press(at: 1, code: 24), keyboard: .page) == .passOn)
+        #expect(router.route(zoom, press: press(at: 2, code: 24), keyboard: .page) == .passOn)
+        #expect(router.route(nil, press: press(at: 3, code: 0, []), keyboard: .page) == .passOn)
+        #expect(router.route(zoom, press: press(at: 1, code: 24), keyboard: .page) == .runHidden(zoom))
+        #expect(router.route(zoom, press: press(at: 2, code: 24), keyboard: .page) == .runHidden(zoom))
+        #expect(router.route(zoom, press: press(at: 2, code: 24), keyboard: .page) == .passOn, "each only once")
+    }
+
+    /// Presses the page kept are forgotten in time instead of piling up.
+    @Test func keptPressesDoNotPileUp() throws {
+        var router = ShortcutRouter()
+        let zoom = try entry("=")
+        for time in 1...100 { _ = router.route(zoom, press: press(at: Double(time), code: 24), keyboard: .page) }
+        #expect(router.route(zoom, press: press(at: 1, code: 24), keyboard: .page) == .passOn)
+        #expect(router.route(zoom, press: press(at: 100, code: 24), keyboard: .page) == .runHidden(zoom))
     }
 
     @Test func withoutAPageHiddenKeysRunAtOnceExceptTheCaretKeys() throws {
@@ -151,5 +163,55 @@ struct TabFocusTests {
         model.sidebarHighlight = .tab(ids[1])
         #expect(asked(model) { model.closeHighlightedTab() } == nil)
         #expect(asked(model) { model.clickSidebarRow(.folder(UUID())) } == nil)
+    }
+
+    /// The History view closes when the user arrows onto a tab, and the list still keeps the keyboard.
+    @Test func walkingOutOfHistoryKeepsTheKeyboardInTheList() throws {
+        let (model, ids) = try makeModel()
+        model.select(ids[0])
+        model.showHistory()
+        #expect(asked(model) { model.select(ids[1], keepsKeyboard: true) } == nil)
+        #expect(!model.isShowingHistory)
+        model.showHistory()
+        #expect(asked(model) { model.select(ids[0]) } == .page)
+    }
+
+    /// A folder clicked earlier stays highlighted while the user works in the page; ⌘W then means the page's tab.
+    @Test func closeMeansTheSelectedTabWhileThePageHasTheKeyboard() throws {
+        let (model, ids) = try makeModel()
+        model.select(ids[0])
+        model.sidebarHighlight = .folder(UUID())
+        model.closeSelectedTab()
+        #expect(model.tabsInSidebarOrder == ids)
+        model.closeSelectedTab(pageHasKeyboard: true)
+        #expect(model.tabsInSidebarOrder == Array(ids.dropFirst()))
+    }
+
+    @MainActor
+    private final class Refusing: PageLifecycle {
+        var asked: [UUID] = []
+        func tabMayClose(_ id: UUID) -> Bool { asked.append(id); return false }
+        func tabClosed(_ id: UUID) {}
+        func tabUnloaded(_ id: UUID) {}
+        func tabDeselected(_ id: UUID) {}
+        func tabNavigated(_ id: UUID) {}
+        func tabOpenedByUser(_ id: UUID) {}
+    }
+
+    /// Every way the user closes a tab asks its page first; the page's own closing (`close`) goes ahead.
+    @Test func everyUserCloseAsksThePage() throws {
+        let (model, ids) = try makeModel()
+        let pages = Refusing()
+        model.pages = pages
+        model.select(ids[0])
+        model.sidebarHighlight = .tab(ids[0])
+        #expect(asked(model) { model.closeSelectedTab() } == nil)
+        model.closeHighlightedTab()
+        model.run(.closeTab, on: .tab(ids[0]))
+        _ = model.perform(.action(.closeTab), mode: .currentTab)
+        #expect(pages.asked == Array(repeating: ids[0], count: 4))
+        #expect(model.tabsInSidebarOrder == ids)
+        model.close(ids[0])
+        #expect(!model.tabsInSidebarOrder.contains(ids[0]))
     }
 }

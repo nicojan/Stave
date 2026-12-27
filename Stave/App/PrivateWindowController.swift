@@ -26,7 +26,7 @@ final class PrivateWindowController: NSObject, NSWindowDelegate {
     /// This window's favicons, in memory only: nothing of a private window is written to disk, and they go with the window (decision 10).
     private let favicons = FaviconLoader(cacheFolder: nil)
     /// Find in page, as in a browser window (Safari finds in private windows too). Its text stays in memory with the window.
-    private(set) lazy var find = PageFind(window: window, shownPage: { [weak self] in self?.shownPage }, focusPage: { [weak self] in self?.focusPage($0) })
+    private(set) lazy var find = PageFind(window: window, shownPage: { [weak self] in self?.shownPage }, focusPage: { [weak self] in self?.focusPage($0) }, cancelFocus: { [weak self] in self?.focusTask?.cancel() })
 
     var windowID: UUID { model.windowID }
     /// The profile this window was opened from. Private windows of a profile share one throwaway session while any is open, as in Chrome and
@@ -208,7 +208,8 @@ final class PrivateWindowController: NSObject, NSWindowDelegate {
         focusTask = Task { @MainActor [weak self] in
             for _ in 0..<40 {
                 try? await Task.sleep(for: .milliseconds(25))
-                guard let self, !Task.isCancelled, !self.isClosed, let page = self.pageHost.existingPage(tabID) else { return }
+                guard let self, !Task.isCancelled, !self.isClosed, self.presenter.commandBar == nil,
+                      let page = self.pageHost.existingPage(tabID) else { return }
                 if page.webView.window === self.window {
                     self.window.makeFirstResponder(page.webView)
                     return
@@ -253,7 +254,10 @@ final class PrivateWindowController: NSObject, NSWindowDelegate {
         } else {
             _ = pageHost.page(for: request, writer: self)
         }
-        if select { model.select(id) }
+        if select {
+            model.select(id)
+            focusSelectedPage()
+        }
         return id
     }
 
@@ -263,7 +267,10 @@ final class PrivateWindowController: NSObject, NSWindowDelegate {
         let id = model.open(url: "", below: opener, select: false)
         _ = pageHost.page(for: request(tabID: id, url: "", title: "", openedByUser: true), writer: self)
         pageHost.loadFile(file, in: id)
-        if select { model.select(id) }
+        if select {
+            model.select(id)
+            focusSelectedPage()
+        }
     }
 
     /// A sized `window.open`: a pop-up owned by the opener tab, which closes with it (and with this window).
@@ -273,7 +280,11 @@ final class PrivateWindowController: NSObject, NSWindowDelegate {
 
     /// `window.close()` from any of this window's tabs closes that tab (a private window has no archive: the tab just goes, as its window's
     /// tabs all do when it closes).
-    func closePage(_ tabID: UUID) { model.close(tabID) }
+    func closePage(_ tabID: UUID) {
+        let pageHadKeyboard = window.firstResponder is WKWebView
+        model.close(tabID)
+        if pageHadKeyboard { focusSelectedPage() }
+    }
 
     // MARK: - Closing
 
@@ -322,6 +333,9 @@ extension PrivateWindowController: PageLifecycle {
         prompts.hide(id)
         pageHost.markShown(id, false)
     }
+
+    /// The user closes the tab: its page may hold unsaved work, and is asked first.
+    func tabMayClose(_ id: UUID) -> Bool { pageHost.mayClose(id) }
 
     func tabNavigated(_ id: UUID) {}
     /// Nothing reopens into a private window (it has no archive); its new tabs are user-opened already.

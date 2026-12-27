@@ -19,18 +19,16 @@ struct ShortcutKeyTests {
     /// Answers nothing, so its loads never end.
     @MainActor
     final class HangingScheme: NSObject, WKURLSchemeHandler {
-        func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) {}
+        private(set) var hasStarted = false
+        func webView(_ webView: WKWebView, start urlSchemeTask: any WKURLSchemeTask) { hasStarted = true }
         func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {}
     }
 
     /// One page with a monitor and a menu that holds every shown shortcut.
     @MainActor
     final class Bench {
-        let webView: PageWebView = {
-            let configuration = WKWebViewConfiguration()
-            configuration.setURLSchemeHandler(HangingScheme(), forURLScheme: "hang")
-            return PageWebView(frame: NSRect(x: 0, y: 0, width: 300, height: 200), configuration: configuration)
-        }()
+        let webView: PageWebView
+        let hanging = HangingScheme()
         let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 300, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
         let target = MenuTarget()
         let menu = NSMenu()
@@ -40,6 +38,9 @@ struct ShortcutKeyTests {
         private var time = ProcessInfo.processInfo.systemUptime
 
         init() {
+            let configuration = WKWebViewConfiguration()
+            configuration.setURLSchemeHandler(hanging, forURLScheme: "hang")
+            webView = PageWebView(frame: NSRect(x: 0, y: 0, width: 300, height: 200), configuration: configuration)
             window.isReleasedWhenClosed = false
             let holder = NSMenuItem(), items = NSMenu()
             items.autoenablesItems = false
@@ -171,13 +172,26 @@ struct ShortcutKeyTests {
             defer { bench.finish() }
             try await bench.load(keeps: keeps)
             bench.webView.load(URLRequest(url: try #require(URL(string: "hang://page"))))
-            for _ in 0..<100 where !bench.webView.isLoading { try await Task.sleep(for: .milliseconds(10)) }
+            // WebKit ignores a stop sent before the load has really begun.
+            for _ in 0..<400 where !bench.hanging.hasStarted { try await Task.sleep(for: .milliseconds(10)) }
             #expect(bench.webView.isLoading)
             #expect(try await bench.press(".", code: 47, .command) == ["."])
             for _ in 0..<(keeps ? 20 : 200) where bench.webView.isLoading { try await Task.sleep(for: .milliseconds(25)) } // WebKit stops in its own time
             #expect(bench.webView.isLoading == keeps, "superscript in Docs must not stop anything")
             bench.webView.stopLoading()
         }
+    }
+
+    /// A crashed page answers no key, so its shortcuts are Stave's: ⌘R is how the user gets it back.
+    @Test func aCrashedPageTakesNoShortcuts() async throws {
+        let bench = Bench()
+        defer { bench.finish() }
+        try await bench.load(keeps: true)
+        bench.webView.hasCrashed = true
+        _ = try await bench.press("r", code: 15, .command)
+        #expect(bench.target.ran == ["reload"])
+        _ = try await bench.press("2", code: 19, .command)
+        #expect(bench.hidden == [.selectTab(2)])
     }
 
     @Test func withoutThePageFocusedStaveActsAtOnce() async throws {

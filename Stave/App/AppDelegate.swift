@@ -2,6 +2,7 @@ import AppKit
 import Observation
 import StaveCore
 import StaveWeb
+import WebKit
 
 /// Opens the store, restores one window per saved `WindowState`, and saves the set as it changes and on quit. Menu commands call into it.
 /// Private windows are in `AppDelegate+Private.swift`, the menu bar's state in `AppDelegate+Menus.swift`; the members those files use are
@@ -298,14 +299,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func closeSelectedTab() {
         if let keyPrivate {
             if keyPrivate.window.attachedSheet == nil, let id = keyPrivate.model.selectedTabID {
-                keyPrivate.model.close(id)
-                keyPrivate.focusSelectedPage()
+                keyPrivate.model.requestClose(id)
+                if keyPrivate.model.selectedTabID != id { keyPrivate.focusSelectedPage() }
             }
             return
         }
         guard let controller = keyController else { NSApp.keyWindow?.performClose(nil); return }
         guard allowed(.closeTab, on: controller) else { return }
-        controller.model.closeSelectedTab()
+        controller.model.closeSelectedTab(pageHasKeyboard: controller.window.firstResponder is WKWebView)
     }
 
     /// ⇧⌘W: closes the browser window the key window belongs to; otherwise the key window itself.

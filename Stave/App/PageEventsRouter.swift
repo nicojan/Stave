@@ -167,6 +167,16 @@ final class PageEventsRouter: PageEvents {
         await environment.pageQuestions.prompt(pageHost: environment.pageHost, tabID: tabID, origin: origin, message: message, defaultText: defaultText)
     }
 
+    /// The window that owns the tab shows it first when the user is closing it; a pop-up asks on its own window.
+    func confirmLeave(tabID: UUID, origin: String?) async -> Bool {
+        if let owner = privateController(for: tabID) {
+            if environment.pageHost.isClosing(tabID) { owner.model.select(tabID) }
+        } else if popups.popup(tabID) == nil, let owner = controller(for: tabID) {
+            return await owner.confirmLeave(tabID: tabID, origin: origin)
+        }
+        return await environment.pageQuestions.confirmLeave(pageHost: environment.pageHost, tabID: tabID, origin: origin)
+    }
+
     func chooseFiles(tabID: UUID, allowsMultiple: Bool, allowsDirectories: Bool) async -> [URL]? {
         guard let prompts = prompts(for: tabID) else { return nil }
         return await prompts.chooseFiles(tabID: tabID, allowsMultiple: allowsMultiple, allowsDirectories: allowsDirectories)

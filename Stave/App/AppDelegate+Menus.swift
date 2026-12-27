@@ -62,7 +62,9 @@ extension AppDelegate {
             findMenu: FindMenuState.from(pageMenu: pageMenu, find: controller.find.current),
             canCrashPage: canCrash,
             canShowHistory: HistoryText.isShowAllHistoryEnabled(isPrivate: false, busy: busy),
-            tabKeys: TabShortcutMenuState.from(busy: busy, isPrivate: false, tabCount: model.tabsInSidebarOrder.count, hasDownloads: hasDownloads)
+            tabKeys: TabShortcutMenuState.from(busy: busy, isPrivate: false, tabCount: model.tabsInSidebarOrder.count, hasDownloads: hasDownloads),
+            tabSound: controller.shownPage.map { controller.pageHost.sound(of: $0.tabID) } ?? .silent,
+            canMuteTab: !busy && controller.shownPage.map { controller.pageHost.canMute($0.tabID) } ?? false
         )
     }
 
@@ -82,6 +84,8 @@ extension AppDelegate {
         if menuState.canCrashPage != menu.canCrashPage { menuState.canCrashPage = menu.canCrashPage }
         if menuState.canShowHistory != menu.canShowHistory { menuState.canShowHistory = menu.canShowHistory }
         if menuState.tabKeys != menu.tabKeys { menuState.tabKeys = menu.tabKeys }
+        if menuState.tabSound != menu.tabSound { menuState.tabSound = menu.tabSound }
+        if menuState.canMuteTab != menu.canMuteTab { menuState.canMuteTab = menu.canMuteTab }
     }
 
     /// The menus for a key private window: only the page commands; no workspaces, tab actions or moves.
@@ -90,7 +94,9 @@ extension AppDelegate {
         let pageMenu = PageMenuState.from(status: controller.shownPage.map { summary(of: $0, host: controller.pageHost, isPrivate: true) }, sheetOpen: busy)
         return MenuSnapshot(
             compact: compact, busy: busy, pageMenu: pageMenu, findMenu: FindMenuState.from(pageMenu: pageMenu, find: controller.find.current),
-            tabKeys: TabShortcutMenuState.from(busy: busy, isPrivate: true, tabCount: controller.model.tabs.count, hasDownloads: hasDownloads)
+            tabKeys: TabShortcutMenuState.from(busy: busy, isPrivate: true, tabCount: controller.model.tabs.count, hasDownloads: hasDownloads),
+            tabSound: controller.shownPage.map { controller.pageHost.sound(of: $0.tabID) } ?? .silent,
+            canMuteTab: !busy && controller.shownPage.map { controller.pageHost.canMute($0.tabID) } ?? false
         )
     }
 
@@ -104,7 +110,8 @@ extension AppDelegate {
             hasPage: true, blockingOn: PageMenuState.blockingState(url: fields.url, isOn: host.isContentBlockingOn(for: page)),
             hasFailure: fields.hasFailure, isBlank: PageMenuState.isBlank(url: fields.url), zoom: page.zoom,
             inspectorAvailable: PageTools.canShowInspector(page.webView), sourceAvailable: PageTools.canShowPageSource(page.webView),
-            selectedSection: section, isPrivate: isPrivate, hasSite: SitePanelSite.host(forPageURL: fields.url) != nil
+            selectedSection: section, isPrivate: isPrivate, hasSite: SitePanelSite.host(forPageURL: fields.url) != nil,
+            isPinchZoomed: page.isPinchZoomed
         )
     }
 
@@ -125,6 +132,8 @@ extension AppDelegate {
         /// False for a private window and with no browser window key (the defaults).
         var canShowHistory = false
         var tabKeys = TabShortcutMenuState.disabled
+        var tabSound = TabSound.silent
+        var canMuteTab = false
     }
 
     func observeKeyWindow() {

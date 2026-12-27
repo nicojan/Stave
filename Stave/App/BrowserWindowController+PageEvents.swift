@@ -33,7 +33,7 @@ extension BrowserWindowController: PageEvents {
         } else if environment.pageHost.existingPage(id) == nil {
             _ = environment.pageHost.page(for: request, writer: environment.pageWriter)
         }
-        if select { showSelected() }
+        if select { focusSelectedPage() } // the opener's page had the keyboard and is gone from the window
         return id
     }
 
@@ -76,7 +76,9 @@ extension BrowserWindowController: PageEvents {
     /// `window.close()` from any tab's page closes that tab, as the close shortcut would: it goes to the archive (as in Safari, where a
     /// script may close any tab, not only one a page opened).
     func closePage(_ tabID: UUID) {
+        let pageHadKeyboard = window.firstResponder is WKWebView
         model.close(tabID)
+        if pageHadKeyboard { focusSelectedPage() }
     }
 
     // MARK: - Questions
@@ -124,6 +126,13 @@ extension BrowserWindowController: PageEvents {
 
     func prompt(tabID: UUID, origin: String?, message: String, defaultText: String?) async -> String? {
         await environment.pageQuestions.prompt(pageHost: environment.pageHost, tabID: tabID, origin: origin, message: message, defaultText: defaultText)
+    }
+
+    /// "Leave this page?" on the window showing the tab. A tab the user is closing from the sidebar is shown first, as in Chrome, so the question
+    /// isn't left waiting behind another tab.
+    func confirmLeave(tabID: UUID, origin: String?) async -> Bool {
+        if environment.pageHost.isClosing(tabID), model.selectedTabID != tabID { model.select(tabID) }
+        return await environment.pageQuestions.confirmLeave(pageHost: environment.pageHost, tabID: tabID, origin: origin)
     }
 
     func chooseFiles(tabID: UUID, allowsMultiple: Bool, allowsDirectories: Bool) async -> [URL]? {
