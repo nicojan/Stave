@@ -521,6 +521,38 @@ struct AutoArchiveTests {
         #expect(try world.archive() == 1)
     }
 
+    /// The clock ran years ahead for a while and was set right: what was stamped then counts as now, so archiving goes on.
+    @Test func timesFromAWrongClockDoNotStopArchivingForGood() throws {
+        let world = try makeWorld()
+        _ = try world.tab("a")
+        let right = world.clock.date
+        world.clock.advance(by: 3000 * Self.day)
+        _ = try world.tab("b") // stamped in the wrong year
+        try world.store.setSetting(SettingKeys.autoArchiveEnabledAt, world.clock.date)
+        world.clock.advance(by: right.timeIntervalSince(world.clock.date))
+        #expect(try world.archive() == 0)
+        world.clock.advance(by: 13 * Self.hour)
+        #expect(try world.archive() == 2)
+    }
+
+    /// The restart of the idle count can't be written: the next check sees the jump again instead of archiving everything.
+    @Test func aFailedRestartOfTheIdleCountIsTriedAgain() throws {
+        let world = try makeWorld()
+        _ = try world.tab("a")
+        var clockGuard = ClockJumpGuard()
+        let start = ContinuousClock.now
+        _ = world.store.checkClock(&clockGuard, wall: world.clock.date, instant: start)
+        world.clock.advance(by: 7 * Self.day)
+        try world.database.writer.write {
+            try $0.execute(sql: "CREATE TRIGGER failSet BEFORE INSERT ON setting BEGIN SELECT RAISE(ABORT, 'no'); END")
+            try $0.execute(sql: "CREATE TRIGGER failSet2 BEFORE UPDATE ON setting BEGIN SELECT RAISE(ABORT, 'no'); END")
+        }
+        #expect(world.store.checkClock(&clockGuard, wall: world.clock.date, instant: start.advanced(by: .seconds(900))) == .skip(.wallClockJumpedForward))
+        try world.database.writer.write { try $0.execute(sql: "DROP TRIGGER failSet; DROP TRIGGER failSet2") }
+        #expect(world.store.checkClock(&clockGuard, wall: world.clock.date, instant: start.advanced(by: .seconds(1800))) == .skip(.wallClockJumpedForward))
+        #expect(try world.archive() == 0)
+    }
+
     @Test func theClockReadingNamesThisStartOfTheMac() throws {
         let first = try #require(ClockReading.current(wall: Date()))
         let second = try #require(ClockReading.current(wall: Date()))

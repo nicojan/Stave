@@ -40,7 +40,9 @@ extension OrganizationStore {
     /// tab at once.
     private func resolvedEnabledAt(limit: AutoArchiveAfter, now: Date) throws -> Date? {
         guard limit != .never else { return nil }
-        if let stored = try setting(SettingKeys.autoArchiveEnabledAt) { return stored }
+        // A clock that was wrong and then set right leaves times in the future, which would keep tabs from ever being idle: they become now.
+        _ = try database.writer.write { db in try Tab.filter(Column("lastActiveAt") > now).updateAll(db, Column("lastActiveAt").set(to: now)) }
+        if let stored = try setting(SettingKeys.autoArchiveEnabledAt), stored <= now { return stored }
         try setSetting(SettingKeys.autoArchiveEnabledAt, now)
         return now
     }
@@ -53,11 +55,13 @@ extension OrganizationStore {
         _ clockGuard: inout ClockJumpGuard, wall: Date, instant: ContinuousClock.Instant, reading: ClockReading? = nil
     ) -> ClockJumpGuard.Verdict {
         if let reading { clockGuard.resume(from: (try? setting(SettingKeys.autoArchiveClock)) ?? nil, now: reading, instant: instant) }
+        let before = clockGuard
         let verdict = clockGuard.verdict(wall: wall, instant: instant)
         if verdict == .skip(.wallClockJumpedForward) {
             do { try setSetting(SettingKeys.autoArchiveEnabledAt, wall) } catch {
                 NSLog("Stave: could not restart the idle count after a clock jump: \(error)")
-                return verdict // the old reading stays, so the next launch sees the jump again
+                clockGuard = before // the old readings stay, so the next check, or the next launch, sees the jump again
+                return verdict
             }
         }
         if let reading {

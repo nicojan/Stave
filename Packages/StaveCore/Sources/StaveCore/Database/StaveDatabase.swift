@@ -41,11 +41,20 @@ public final class StaveDatabase: Sendable {
 
     /// `open(at:backupBeforeMigrating:)` on a background thread, so a large database's pre-migration copy and migration never block the
     /// caller's actor (plan 5 decision 2). The result crosses actors as a `StaveDatabase`, which is `Sendable` because its only state is a
-    /// `DatabasePool`, GRDB's thread-safe connection pool. Errors are thrown unchanged (`StoreError.newerSchema`, `.backupFailed`, ...).
+    /// `DatabasePool`, GRDB's thread-safe connection pool. Errors are thrown unchanged, but for a full disk (`StoreError.newerSchema`, `.backupFailed`, ...).
     public static func openInBackground(at fileURL: URL, backupBeforeMigrating: Bool = false) async throws -> StaveDatabase {
         try await Task.detached(priority: .userInitiated) {
-            try open(at: fileURL, backupBeforeMigrating: backupBeforeMigrating)
+            do { return try open(at: fileURL, backupBeforeMigrating: backupBeforeMigrating) } catch {
+                throw namingAFullDisk(error, free: DatabaseBackups.freeSpace(fileURL.deletingLastPathComponent()))
+            }
         }.value
+    }
+
+    /// SQLite may call a full disk a failed write or open. With next to nothing free, that is what it was.
+    static func namingAFullDisk(_ error: any Error, free: Int64?) -> any Error {
+        guard let failure = error as? DatabaseError, [.SQLITE_IOERR, .SQLITE_CANTOPEN].contains(failure.resultCode),
+              let free, free < 10_000_000 else { return error }
+        return DatabaseError(resultCode: .SQLITE_FULL, message: failure.message, sql: failure.sql)
     }
 
     public func close() throws { try pool.close() }

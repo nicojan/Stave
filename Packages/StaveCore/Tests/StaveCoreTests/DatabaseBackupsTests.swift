@@ -330,6 +330,18 @@ import Testing
         #expect(try #require(DatabaseBackups.freeSpace(file.deletingLastPathComponent())) > 0)
     }
 
+    /// The data itself won't open on a full disk, whatever SQLite calls it: the alert says to free some space.
+    @Test func aFullDiskAtLaunchIsNamed() {
+        func detail(_ code: ResultCode, free: Int64?) -> String {
+            StoreErrorText.openFailure(StaveDatabase.namingAFullDisk(DatabaseError(resultCode: code), free: free)).detail ?? ""
+        }
+        #expect(detail(.SQLITE_IOERR, free: 4096).contains("enough disk space"))
+        #expect(detail(.SQLITE_CANTOPEN, free: 0).contains("enough disk space"))
+        #expect(!detail(.SQLITE_IOERR, free: 1_000_000_000).contains("enough disk space"))
+        #expect(!detail(.SQLITE_CANTOPEN, free: nil).contains("enough disk space"))
+        #expect(!detail(.SQLITE_NOTADB, free: 0).contains("enough disk space"))
+    }
+
     /// Damage past the first page opens fine and is met only while the copy is made: `copy` itself must call it damage.
     @Test func damageMetDuringTheCopyIsCalledDamaged() throws {
         let (database, file) = try makeTempDatabase()
