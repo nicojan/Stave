@@ -215,19 +215,21 @@ extension BrowserWindowController: PageLifecycle {
         }
         let popups = environment.popups.ids(openedBy: id)
         guard !popups.isEmpty else { return pageHost.mayClose(id, then: finish) }
-        Task { @MainActor [pageHost] in
-            if await pageHost.pagesAgreeToEnd({ popups + [id] }) { finish() }
+        Task { @MainActor [pageHost, environment] in
+            if await pageHost.pagesAgreeToEnd({ environment.popups.ids(openedBy: id) + [id] }) { finish() }
         }
         return false
     }
 
     /// A workspace being deleted: its live pages, and their pop-ups, are asked in turn.
     func tabsMayEnd(_ ids: [UUID], then proceed: @escaping @MainActor () -> Void) {
-        let pages = ids.flatMap { environment.popups.ids(openedBy: $0) + [$0] }.filter { pageHost.existingPage($0) != nil }
-        guard !pages.isEmpty else { return proceed() }
+        let pages: @MainActor () -> [UUID] = { [environment, pageHost] in
+            ids.flatMap { environment.popups.ids(openedBy: $0) + [$0] }.filter { pageHost.existingPage($0) != nil }
+        }
+        guard !pages().isEmpty else { return proceed() }
         let place = model.place
         Task { @MainActor [pageHost, model] in
-            guard await pageHost.pagesAgreeToEnd({ pages }) else { return }
+            guard await pageHost.pagesAgreeToEnd(pages) else { return }
             model.go(to: place) // the questions may have switched to the workspace being deleted
             proceed()
         }

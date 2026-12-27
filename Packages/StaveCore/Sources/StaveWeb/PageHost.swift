@@ -354,7 +354,7 @@ public final class PageHost {
         for id in HibernationPolicy.pagesToUnload(infos, now: now()) {
             // The pool may have changed while the media checks ran.
             guard let page = pages[id], candidates.contains(where: { $0 === page }), !page.isShown, !hasOpenPopups(id),
-                  closingTabs[id] == nil else { continue } // being asked whether it may end: unloading would call off the user's close or quit
+                  !isWaitingForAnswer(id) else { continue }
             unload(id)
         }
     }
@@ -375,8 +375,12 @@ public final class PageHost {
     /// keep the profile's other tabs from being archived.
     public func tabsHeldOpen(among ids: Set<UUID>) -> Set<UUID> {
         let downloading = activeDownloads.tabIDs
-        return ids.filter { (delegates[$0]?.pendingDialogs ?? 0) > 0 || hasOpenPopups($0) || downloading.contains($0) }
+        return ids.filter { isWaitingForAnswer($0) || hasOpenPopups($0) || downloading.contains($0) }
     }
+
+    /// A dialog of the page's waits, or the page is being asked whether it may end: taking the page away would drop the user's answer, or call
+    /// off their close or quit without a word.
+    private func isWaitingForAnswer(_ tabID: UUID) -> Bool { hasPendingDialog(tabID) || closingTabs[tabID] != nil }
 
     /// Whether an unshown page can't be hibernated now. A page with a JavaScript dialog waiting is busy without being asked: its script is
     /// blocked in WebKit's completion handler and the media question may never come back. Any other check that takes longer than

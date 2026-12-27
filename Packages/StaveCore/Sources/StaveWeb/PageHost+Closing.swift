@@ -13,6 +13,8 @@ struct ClosingTab {
     let byUser: Bool
     /// The tab lives on whatever the page answers (the page goes elsewhere, a window closes, Stave quits), so a late report must not close it.
     let keepsTab: Bool
+    /// A dialog that came up in the page's way was dropped once already; a page that keeps putting them up doesn't get to stay for it.
+    var hasDroppedDialog = false
     /// What was asked for, run once the page agrees.
     let proceed: @MainActor () -> Void
     /// The user chose to stay, the page went away, or something else was asked for instead.
@@ -55,21 +57,23 @@ extension PageHost {
     /// They are asked in turn, and the first "stay" ends it; pages that had agreed by then stay open and usable.
     ///
     /// The user can go on working while a question waits: open a tab, type in one that had nothing to ask. So `pages` is read again after every
-    /// round that showed a question, and the round is repeated until one shows none. Only a page the user chose to leave isn't asked twice.
+    /// round that showed a question or waited for a slow page, and the round is repeated until one does neither. Only a page the user chose to
+    /// leave, or one that had to be waited for, isn't asked twice.
     public func pagesAgreeToEnd(_ pages: @MainActor () -> [UUID]) async -> Bool {
         var left: Set<UUID> = []
         while true {
-            var showedQuestion = false
+            var tookTime = false
             for id in pages() where !left.contains(id) && existingPage(id) != nil {
                 await dropOtherDialogs(id)
                 chosenToLeave.remove(id)
+                let asked = ContinuousClock.now
                 guard await agrees(id, isUserClose: true) else { return false }
-                if chosenToLeave.remove(id) != nil {
+                if chosenToLeave.remove(id) != nil || ContinuousClock.now - asked > .milliseconds(500) {
                     left.insert(id)
-                    showedQuestion = true
+                    tookTime = true
                 }
             }
-            if !showedQuestion { return true }
+            if !tookTime { return true }
         }
     }
 
@@ -232,10 +236,10 @@ extension PageHost {
 
     /// Starts the wait (again).
     private func arm(_ closing: ClosingTab, _ tabID: UUID) {
-        var current = closing
-        current.token = UUID()
-        closingTabs[tabID] = current
-        let token = current.token
+        var armed = closing
+        armed.token = UUID()
+        closingTabs[tabID] = armed
+        let current = armed, token = armed.token
         // Unseen pages can be slow to wake, and more is lost with a window's or all of Stave's pages: they get longer than a tab on screen.
         let page = existingPage(tabID)
         let limit = closing.keepsTab && closing.isUserClose || page?.isShown == false ? endLimit : closeLimit
@@ -252,8 +256,17 @@ extension PageHost {
                 settle()
             }
         }
-        Task { @MainActor in
+        Task { @MainActor [weak self] in
             try? await Task.sleep(for: limit)
+            // The page isn't silent but stopped at an `alert()` of its own, with Stave's question behind it: the alert goes, and the page gets
+            // its time again.
+            if let self, self.closingTabs[tabID]?.token == token, !current.hasDroppedDialog, !self.isAsking(tabID), self.hasPendingDialog(tabID) {
+                var again = current
+                again.hasDroppedDialog = true
+                self.arm(again, tabID)
+                self.events?.cancelWaitingQuestions(tabID: tabID)
+                return
+            }
             settle()
         }
     }

@@ -364,8 +364,8 @@ extension PrivateWindowController: PageLifecycle {
         }
         let popups = environment.popups.ids(openedBy: id)
         guard !popups.isEmpty else { return pageHost.mayClose(id, then: finish) }
-        Task { @MainActor [pageHost] in
-            if await pageHost.pagesAgreeToEnd({ popups + [id] }) { finish() }
+        Task { @MainActor [pageHost, environment] in
+            if await pageHost.pagesAgreeToEnd({ environment.popups.ids(openedBy: id) + [id] }) { finish() }
         }
         return false
     }

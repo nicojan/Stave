@@ -479,6 +479,7 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
         superseded = nil
         hasAgreedToLeave = false
         host?.stopExpectingReport(tabID)
+        host?.unansweredAsks[tabID] = nil // it was the old document's to answer
         allowedFrameHosts = []
         // Zoom follows the committed site, or goes back to 100 % (decision 12), so it never leaks to another site.
         if let page { host?.applyStoredZoom(to: page) }

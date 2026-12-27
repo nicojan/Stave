@@ -214,10 +214,88 @@ extension WebKitTests.PageDelegateTests {
         #expect(!host.mayClose(page.tabID) { closed += 1 })
         await host.hibernateIdle()
         #expect(host.existingPage(page.tabID) === page)
+        #expect(host.tabsHeldOpen(among: [page.tabID]) == [page.tabID], "nor archived")
         try await settle { closed > 0 }
         #expect(closed == 1)
         await host.hibernateIdle()
         #expect(host.existingPage(page.tabID) == nil)
+    }
+
+    /// An `alert()` that comes up before the page gets to Stave's question hides it. The alert is dropped and the page asks: quitting under it
+    /// would lose the work. While the page is being brought back, the alert is the user's to answer first.
+    @Test(arguments: [true, false]) func anAlertInTheWayIsNotAnAnswer(isShown: Bool) async throws {
+        let host = makeHost()
+        let events = FakeEvents()
+        host.events = events
+        events.holdAlerts = true
+        events.onCancelWaiting = { _ in events.releaseAlerts() }
+        host.closeLimit = .milliseconds(400)
+        host.endLimit = .milliseconds(400)
+        let (page, window) = try await editedPage(on: host)
+        defer { window.close(); host.close(page.tabID) }
+        let raise = { page.webView.evaluateJavaScript("alert('hi')") { _, _ in } }
+        if !isShown {
+            host.markShown(page.tabID, false)
+            events.onShowForLeaving = { events.onShowForLeaving = nil; raise() }
+            host.endLimit = .seconds(3)
+        }
+        let ask = host.closeAsker
+        host.closeAsker = { webView in
+            if isShown, events.alerts.isEmpty { raise() }
+            return ask(webView)
+        }
+        var ended: Bool?
+        Task { @MainActor in ended = await host.pagesAgreeToEnd { [page.tabID] } }
+        if !isShown {
+            try await settle { host.hasPendingDialog(page.tabID) }
+            host.endLimit = .milliseconds(200) // asking too early would drop the alert within the wait below
+            try await Task.sleep(for: .milliseconds(1200))
+            #expect(ended == nil && events.leaveQuestions == 0)
+            events.releaseAlerts()
+        }
+        try await settle { ended != nil }
+        #expect(ended == false && events.alerts == ["hi"] && events.leaveQuestions == 1)
+    }
+
+    /// The page never answered and another took its place: the new page's own question is its own, not one the user has called off.
+    @Test func anOldPagesSilenceDoesNotAnswerForTheNext() async throws {
+        let host = makeHost()
+        let events = FakeEvents()
+        host.events = events
+        let (page, window) = try await editedPage(on: host)
+        defer { window.close(); host.close(page.tabID) }
+        host.closeAsker = { _ in false }
+        host.closeFence = { _ in try? await Task.sleep(for: .seconds(60)) } // a page stuck in a script
+        host.closeLimit = .milliseconds(50)
+        #expect(await host.mayLeave(page.tabID))
+        #expect(host.isCalledOff(page.tabID))
+        try delegate(of: page).webView(page.webView, didCommit: nil)
+        #expect(!host.isCalledOff(page.tabID))
+        page.webView.reload()
+        try await settle { events.leaveQuestions == 1 }
+        #expect(events.leaveQuestions == 1)
+    }
+
+    /// One page takes its time without asking anything, and the user types in another meanwhile: that one is asked after all.
+    @Test func workDoneWhileASlowPageIsWaitedForIsAskedAbout() async throws {
+        let host = makeHost()
+        let quick = UUID(), slow = UUID()
+        for id in [quick, slow] {
+            let page = host.page(for: request(id), writer: writer)
+            page.webView.loadHTMLString("<p>x</p>", baseURL: URL(string: "https://example.com/"))
+            try await settle { page.status.committedURL != nil }
+        }
+        defer { for id in [quick, slow] { host.close(id) } }
+        var asked: [UUID] = []
+        host.endLimit = .milliseconds(700)
+        host.closeFence = { _ in try? await Task.sleep(for: .seconds(60)) }
+        host.closeAsker = { webView in
+            let id = host.existingPage(quick)?.webView === webView ? quick : slow
+            asked.append(id)
+            return id == quick
+        }
+        #expect(await host.pagesAgreeToEnd { [quick, slow] })
+        #expect(asked == [quick, slow, quick])
     }
 
     /// WebKit gives a page 50 ms to answer and then reports it closed. A page that is asleep or busy for longer still gets to ask.

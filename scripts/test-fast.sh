@@ -31,10 +31,13 @@ core=${1:-StaveCoreTests}
 web=${2:-}
 [ "$core" = "-" ] || run core StaveCoreTests --filter "$core"
 if [ -z "$web" ]; then
-  # The slowest suite is split in two: the tests in PageExtrasTests.swift, and the rest.
-  extras=$(sed -nE 's/^ *@Test.* func ([A-Za-z0-9_]+)\(.*/\1/p' "$package/Tests/StaveWebTests/PageExtrasTests.swift" | paste -sd '|' -)
-  run web-delegate StaveWebTests --filter PageDelegateTests --skip "/($extras)\("
-  run web-extras StaveWebTests --filter "PageDelegateTests/($extras)\("
+  # The slowest suite is split in three: the tests in PageExtrasTests.swift, in two halves, and the rest.
+  extras=$(sed -nE 's/^ *@Test.* func ([A-Za-z0-9_]+)\(.*/\1/p' "$package/Tests/StaveWebTests/PageExtrasTests.swift")
+  odd=$(echo "$extras" | awk 'NR % 2' | paste -sd '|' -)
+  even=$(echo "$extras" | awk 'NR % 2 == 0' | paste -sd '|' -)
+  run web-delegate StaveWebTests --filter PageDelegateTests --skip "/($odd|$even)\("
+  run web-extras-1 StaveWebTests --filter "PageDelegateTests/($odd)\("
+  run web-extras-2 StaveWebTests --filter "PageDelegateTests/($even)\("
   run web-host StaveWebTests --filter PageHostTests
   run web-rest StaveWebTests --filter StaveWebTests --skip "PageDelegateTests|PageHostTests"
 elif [ "$web" != "-" ]; then
