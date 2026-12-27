@@ -73,7 +73,7 @@ public final class BrowserWindowModel: CommandBarWindow {
     /// first request. The controller and views honour it; the serial makes each request new.
     public private(set) var focusRequest: WindowFocusRequest?
     @ObservationIgnored private var focusSerial = 0
-    /// The tab this window was on in each workspace it has left (`BrowserWindowModel+LastTab`). In memory only.
+    /// The tab this window was last on in each workspace (`BrowserWindowModel+LastTab`). In memory only.
     @ObservationIgnored var lastTabs: [UUID: UUID] = [:]
     /// Set by the app: removes website data for Clear History's "Also remove cookies and website data".
     @ObservationIgnored public weak var websiteData: WebsiteDataRemoving?
@@ -256,6 +256,7 @@ public final class BrowserWindowModel: CommandBarWindow {
             NSLog("Stave: could not stamp the tab selection: \(error)")
         }
         reload()
+        rememberTab()
     }
 
     /// Stamps the tab a window stops showing. Best effort: a failed stamp only makes the tab look idle sooner, and never blocks leaving it.
@@ -308,7 +309,7 @@ public final class BrowserWindowModel: CommandBarWindow {
     public func switchWorkspace(to id: UUID) { switchWorkspace(to: id, selectsLastTab: true) }
 
     /// `selectsLastTab` false: the caller selects a tab of its own there.
-    func switchWorkspace(to id: UUID, selectsLastTab: Bool) {
+    public func switchWorkspace(to id: UUID, selectsLastTab: Bool) {
         if id == snapshot.workspace.id { return }
         guard let target = workspaces.firstIndex(where: { $0.id == id }) else {
             lastError = StoreErrorText.message(for: StoreError.notFound)
@@ -570,6 +571,7 @@ public final class BrowserWindowModel: CommandBarWindow {
                 try store.moveFolder(id, toParent: parentID, after: after)
             }
         }
+        rememberTab()
     }
 
     /// What dropping `item` on `target` would do in this window, nil for a refused drop. The views draw an indicator only for a non-nil answer.

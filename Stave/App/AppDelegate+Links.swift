@@ -68,7 +68,7 @@ extension AppDelegate {
         switch route {
         case .existing(let windowID, let switchTo)?:
             guard let controller = ordered.first(where: { $0.model.windowID == windowID }) else { return nil }
-            if let switchTo { controller.model.switchWorkspace(to: switchTo) }
+            if let switchTo { controller.model.switchWorkspace(to: switchTo, selectsLastTab: false) }
             return controller
         case .newWindow(let profileID, let workspaceID)?:
             let state = WindowState(profileID: profileID, workspaceID: workspaceID, selectedTabID: nil, frame: frontController?.cascadedFrame ?? "", sortIndex: 0)

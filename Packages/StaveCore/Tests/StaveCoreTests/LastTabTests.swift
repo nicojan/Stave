@@ -37,7 +37,9 @@ struct LastTabTests {
 
     @Test func comingBackSelectsTheTabLeftThereAndFocusesIt() throws {
         let world = try World()
-        let a = try world.tab("a", in: world.home), b = try world.tab("b", in: world.home), c = try world.tab("c", in: world.other)
+        let a = try world.tab("a", in: world.home), b = try world.tab("b", in: world.home)
+        _ = try world.tab("older", in: world.other)
+        let c = try world.tab("c", in: world.other)
         let model = try world.window()
         model.select(a.id)
         model.switchWorkspace(to: world.other.id)
@@ -81,5 +83,33 @@ struct LastTabTests {
         model.switchWorkspace(to: world.home.id)
         #expect(model.selectedTabID == b.id, "the Essential was never the workspace's own tab")
         #expect(model.reveal(c.id, profileID: nil) && model.selectedTabID == c.id)
+    }
+
+    /// The tab counts from when it was selected: leaving by way of an Essential, or following a moved tab, must not bring an older one back.
+    @Test func theLastTabIsTheLastOneSelected() throws {
+        let world = try World()
+        let a = try world.tab("a", in: world.home), b = try world.tab("b", in: world.home), e = try world.tab("e", in: world.home)
+        let c = try world.tab("c", in: world.other), d = try world.tab("d", in: world.other)
+        let model = try world.window()
+        model.makeEssential(e.id)
+        model.select(a.id)
+        model.switchWorkspace(to: world.other.id)
+        model.select(c.id)
+        model.switchWorkspace(to: world.home.id)
+        #expect(model.selectedTabID == a.id)
+        model.select(b.id)
+        model.select(e.id)
+        model.switchWorkspace(to: world.other.id)
+        #expect(model.selectedTabID == e.id)
+        model.select(d.id)
+        model.switchWorkspace(to: world.home.id)
+        #expect(model.selectedTabID == b.id, "not a, which was left there earlier")
+        // Moving the selected tab takes the window along; coming back to its new workspace later finds it, whatever was there before.
+        #expect(model.drop(.tab(b.id), onto: .workspace(world.other.id)) && model.selectedTabID == b.id)
+        model.select(e.id)
+        model.switchWorkspace(to: world.home.id)
+        model.select(a.id)
+        model.switchWorkspace(to: world.other.id)
+        #expect(model.selectedTabID == b.id)
     }
 }
