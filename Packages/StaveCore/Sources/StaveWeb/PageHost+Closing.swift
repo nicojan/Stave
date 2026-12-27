@@ -23,7 +23,7 @@ struct ClosingTab {
 /// the page may ask ("Leave this page?"). Where it is missing, pages end at once.
 ///
 /// WebKit reports `webViewDidClose` when the page may close, but also when the page hasn't answered within 50 milliseconds (`tryCloseTimeoutDelay`
-/// in `WebPageProxy.cpp`), which a tab hidden for a while, whose process sleeps, never does. So that report decides nothing here. A script sent
+/// in `WebPageProxy.cpp`), which a page busy with a script misses. So that report decides nothing here. A script sent
 /// right behind the question does (`closeFence`): the page runs the two in order, so when the script answers and no question came, there was
 /// nothing to ask.
 extension PageHost {
