@@ -113,6 +113,9 @@ public struct ClockJumpGuard: Sendable {
     private var lastWall: Date?
     private var lastInstant: ContinuousClock.Instant?
 
+    /// Whether the next verdict has an earlier reading to measure from.
+    var hasReference: Bool { lastWall != nil }
+
     public init() {}
 
     /// Before the first check since launch: takes the reading the last run stored as the reference, if the Mac hasn't restarted since (`now`'s

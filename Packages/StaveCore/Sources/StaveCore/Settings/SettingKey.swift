@@ -31,6 +31,8 @@ public enum SettingKeys {
     public static let autoArchiveEnabledAt = SettingKey<Date?>(name: "autoArchiveEnabledAt", defaultValue: nil)
     /// The clocks at the last idle-tab check, so that a clock changed while Stave was quit is noticed at the next launch.
     public static let autoArchiveClock = SettingKey<ClockReading?>(name: "autoArchiveClock", defaultValue: nil)
+    /// Tabs' last-viewed times lay in the future and were set to the clock of that moment, which may itself have been the wrong one.
+    public static let autoArchiveTimesReset = SettingKey<Bool>(name: "autoArchiveTimesReset", defaultValue: false)
     /// Website data stores of deleted profiles and containers that are not yet removed from disk (H2). Written in the transaction that deletes
     /// the rows and trimmed one ID at a time after each removal succeeds; the next launch retries what is left.
     public static let pendingStoreRemovals = SettingKey<[UUID]>(name: "pendingStoreRemovals", defaultValue: [])

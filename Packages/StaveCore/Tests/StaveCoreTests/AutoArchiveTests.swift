@@ -535,6 +535,28 @@ struct AutoArchiveTests {
         #expect(try world.archive() == 2)
     }
 
+    /// The Mac starts with its clock years behind, Stave checks, and the clock is right again only after another restart, so no jump is seen.
+    @Test func aClockThatWasBehindArchivesNothingAfterARestart() throws {
+        let world = try makeWorld()
+        try world.store.setAutoArchiveAfter(.hours12)
+        _ = try world.tab("a")
+        func firstCheck(boot: String) -> ClockJumpGuard.Verdict {
+            var clockGuard = ClockJumpGuard()
+            return world.store.checkClock(
+                &clockGuard, wall: world.clock.date, instant: ContinuousClock.now, reading: ClockReading(bootID: boot, wall: world.clock.date, uptime: 60)
+            )
+        }
+        world.clock.advance(by: -3000 * Self.day)
+        #expect(firstCheck(boot: "one") == .proceed)
+        #expect(try world.archive() == 0)
+        world.clock.advance(by: 3000 * Self.day + Self.hour)
+        #expect(firstCheck(boot: "two") == .proceed)
+        #expect(try world.archive() == 0)
+        world.clock.advance(by: 13 * Self.hour)
+        #expect(firstCheck(boot: "three") == .proceed)
+        #expect(try world.archive() == 1, "only once: the next restart doesn't start the count again")
+    }
+
     /// The restart of the idle count can't be written: the next check sees the jump again instead of archiving everything.
     @Test func aFailedRestartOfTheIdleCountIsTriedAgain() throws {
         let world = try makeWorld()
