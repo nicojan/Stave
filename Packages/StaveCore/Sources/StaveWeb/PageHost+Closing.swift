@@ -109,7 +109,7 @@ extension PageHost {
         // Already being asked: its answer settles the newer request too.
         if closingTabs[tabID] == nil {
             if closeAsker(page.webView) { return true }
-            closesToReport.insert(tabID)
+            expectReport(tabID)
         }
         waitForClose(closing, tabID)
         return false
@@ -128,7 +128,27 @@ extension PageHost {
     /// WebKit reports the page closed. True when that only answers Stave's own question, which is settled elsewhere; false when the page closed
     /// itself (`window.close()`).
     func pageReportedClose(_ tabID: UUID) -> Bool {
-        closesToReport.remove(tabID) != nil || closingTabs[tabID] != nil
+        closesToReport.removeValue(forKey: tabID) != nil || closingTabs[tabID] != nil
+    }
+
+    /// How long after a question, or its answer (which starts WebKit's 50 ms again), WebKit may still report the page closed.
+    private static let reportWindow: Duration = .milliseconds(150)
+
+    private func expectReport(_ tabID: UUID) { closesToReport[tabID] = ContinuousClock.now + Self.reportWindow }
+
+    /// The page answered "stay" (`after` it has got through that answer), or a new document is there: no report is expected once the window for
+    /// one has passed. Not at once: a late one would then look like the page closing itself, and close the tab.
+    func stopExpectingReport(_ tabID: UUID, after webView: WKWebView? = nil) {
+        guard let expected = closesToReport[tabID] else { return }
+        if webView == nil, ContinuousClock.now >= expected {
+            closesToReport[tabID] = nil
+            return
+        }
+        Task { @MainActor [weak self, closeFence] in
+            if let webView { await closeFence(webView) }
+            try? await Task.sleep(until: max(expected, ContinuousClock.now + (webView == nil ? .zero : Self.reportWindow)))
+            if let self, self.closesToReport[tabID] == expected { self.closesToReport[tabID] = nil }
+        }
     }
 
     @discardableResult
@@ -142,7 +162,8 @@ extension PageHost {
     func leaveAnswered(_ tabID: UUID, leave: Bool) {
         leaveQuestions.remove(tabID)
         guard leave else {
-            closesToReport.remove(tabID)
+            expectReport(tabID)
+            stopExpectingReport(tabID, after: existingPage(tabID)?.webView)
             replaceClosing(tabID, with: nil)
             return
         }
@@ -164,7 +185,7 @@ extension PageHost {
             if self.closeAsker(page.webView) {
                 self.finishClosing(tabID)
             } else {
-                self.closesToReport.insert(tabID)
+                self.expectReport(tabID)
                 self.arm(closing, tabID)
             }
         }

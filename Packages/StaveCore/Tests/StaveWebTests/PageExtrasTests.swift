@@ -151,6 +151,36 @@ extension WebKitTests.PageDelegateTests {
         }
     }
 
+    private func stallMainThread() { usleep(120_000) }
+
+    /// WebKit's 50 ms start again with the answer. "Cancel" while Stave or the page is busy must not turn into a close, and the page can still
+    /// close itself afterwards.
+    @Test func cancelNeverClosesTheTab() async throws {
+        let host = makeHost()
+        let events = FakeEvents()
+        host.events = events
+        let (page, window) = try await editedPage(on: host)
+        defer { window.close(); host.close(page.tabID) }
+        for _ in 0..<3 {
+            events.leaveQuestions = 0
+            #expect(!host.mayClose(page.tabID) {})
+            try await settle { events.leaveQuestions == 1 && !host.isClosing(page.tabID) }
+            stallMainThread() // the main thread stalls as the sheet goes
+            try await settle(16) { !events.closed.isEmpty }
+            #expect(events.closed.isEmpty)
+        }
+        try await settle { host.closesToReport.isEmpty }
+        let delegate = try delegate(of: page)
+        // Straight after "stay", WebKit's late report; much later, the page's own `window.close()`.
+        host.closesToReport[page.tabID] = ContinuousClock.now
+        host.leaveAnswered(page.tabID, leave: false)
+        delegate.webViewDidClose(page.webView)
+        #expect(events.closed.isEmpty)
+        try await settle { host.closesToReport.isEmpty }
+        delegate.webViewDidClose(page.webView)
+        #expect(events.closed == [page.tabID])
+    }
+
     /// A page that reloads itself asks as itself, not as the user, so its questions can be stopped (`PageDialogCoordinator.leave`). Staying
     /// puts back the settings of the site on screen when a link was leaving for another.
     @Test func aPageLeavingByItselfIsNotTheUser() async throws {

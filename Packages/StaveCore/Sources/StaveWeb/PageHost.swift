@@ -86,8 +86,9 @@ public final class PageHost {
     /// The tabs the user is closing whose page hasn't agreed yet, and those with "Leave this page?" up or waiting (`PageHost+Closing`).
     @ObservationIgnored var closingTabs: [UUID: ClosingTab] = [:]
     @ObservationIgnored var leaveQuestions: Set<UUID> = []
-    /// The tabs whose page Stave asked whether it may end and WebKit hasn't reported on; a new document or the page's end clears it.
-    @ObservationIgnored var closesToReport: Set<UUID> = []
+    /// The tabs whose page Stave asked whether it may end and WebKit hasn't reported on, and until when a report
+    /// can still come (`stopExpectingReport`).
+    @ObservationIgnored var closesToReport: [UUID: ContinuousClock.Instant] = [:]
     /// The tabs whose question was last answered "Leave" (`pagesAgreeToEnd` reads and clears it).
     @ObservationIgnored var chosenToLeave: Set<UUID> = []
     /// Seams for tests: asks WebKit to close a page (true: nothing to wait for), and how long it may take to answer.
@@ -224,7 +225,7 @@ public final class PageHost {
     public func unload(_ tabID: UUID) {
         replaceClosing(tabID, with: nil)
         leaveQuestions.remove(tabID)
-        closesToReport.remove(tabID)
+        closesToReport[tabID] = nil
         guard let page = pages.removeValue(forKey: tabID) else { return }
         events?.cancelWaitingQuestions(tabID: tabID)
         delegates[tabID]?.refuseWaitingDownloads()
@@ -242,7 +243,7 @@ public final class PageHost {
         if !keepsMute { mutedTabs.remove(tabID) }
         chosenToLeave.remove(tabID)
         leaveQuestions.remove(tabID)
-        closesToReport.remove(tabID)
+        closesToReport[tabID] = nil
         replaceClosing(tabID, with: nil)
         dropSnapshot(tabID)
         snapshotTokens[tabID] = nil
