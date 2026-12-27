@@ -769,6 +769,12 @@ Not seen by any build session. Everything here needs the real Mac, a pointer, an
    - Carried fix 4 on macOS 15 and 26: the app menu has exactly one Settings… after launch, and ⌘, opens it (macOS 26 might show a second item).
    - macOS 15 and 26: every check above ran on macOS 27.2 only. CI proves what the tests cover on 15 and 26; the inspector, the reissue-free header behaviour, and the window and focus behaviour are untested there by hand.
 
+8. **Web app shortcuts and borrowed features (2026-12-27).** Built and tested against real WebKit in windows that are never shown; nothing was seen on screen. Background: `docs/research/2026-12-27-web-app-shortcuts-and-borrowed-features.md`.
+   - Google Docs: ⌘[ and ⌘] indent, ⌘. and ⌘, super- and subscript, ⌘Y repeats, also right after clicking the tab, ⌘1, ⌃Tab, opening the document from Drive, and ⌘L then Escape. ⌘T and ⌘W still work there. Sheets: ⌘2–5 format the cell.
+   - Focus: the arrow keys in the sidebar keep walking the list; ⌘T then ⌃Tab closes the bar; a click on a row's speaker or × doesn't select the row.
+   - Two-finger swipe back and forward, pinch then ⌘0, Picture in Picture from a video's controls, a video with sound waiting for a click (Settings ▸ General turns that off), the speaker on a playing tab and on an Essential.
+   - Text typed in a form, then ⌘W, ⌘R, a link to another site, a typed address and a pop-up's red button: each asks "Leave this page?" once, and Cancel keeps the text.
+
 ## Carried into later plans
 
 From Part A's build, for the next plan. Part B itself is in `2026-11-10-stave-release.md`.
