@@ -27,7 +27,8 @@ Behaviour only; no code was copied from any project.
 | Sound waits for a click | Safari, Firefox, DuckDuckGo | public `mediaTypesRequiringUserActionForPlayback`; Settings ▸ General turns it off, for pages opened afterwards |
 | `https` first, `http` when that fails | Safari, DuckDuckGo, Chrome | public `preferredHTTPSNavigationPolicy` (macOS 15.2+), only for public names on the standard port |
 | Speaker on a tab, click to mute | every browser | private `_isPlayingAudio` and `_setPageMuted:`; no shortcut, since Firefox's ⌃M is New Slide in Google Slides |
-| "Leave this page?" for unsaved work | every browser | private `_tryClose` and the `beforeunload` UI delegate call. Measured: WebKit doesn't ask when a page goes to another site, so Stave asks before allowing that navigation |
+| "Leave this page?" for unsaved work | every browser | private `_tryClose` and the `beforeunload` UI delegate call. Measured: WebKit doesn't ask when a page goes to another site, so Stave asks before allowing that navigation. WebKit also reports a page closed after 50 ms without an answer (`tryCloseTimeoutDelay`), so Stave waits for a script sent behind the question instead |
+| Switching workspaces returns to the tab you were on | Arc, Zen | the window remembers each workspace's tab |
 | A hidden tab with typed, unsent text stays loaded | Chrome | a script in its own world that answers yes or no |
 | Copy an address without tracking | Firefox, Brave | Stave's own short list of parameters |
 
@@ -42,6 +43,8 @@ Every private piece is behind a check that it exists; without it the feature is 
 
 ## Known limits
 
+- A page that answers nothing for a second (three for a hidden tab, a window or a quit) is closed without a question.
+- On a page stuck in a script, the first key press is lost; after about three seconds WebKit gives the page up and Stave's shortcuts work.
 - Deleting a profile doesn't ask about unsaved work (its own question names what goes). Everything else that ends a page does: closing, removing or resetting a tab, its pop-ups, closing a window, quitting, deleting a workspace, reloading, a link and a typed address. One "Cancel" stops the whole thing.
 - Back and Reload in the page's own context menu are WebKit's, and count as the page leaving: on a page told to stop asking they do nothing while it holds unsaved work. The menus and shortcuts always ask.
 - Text typed inside a frame of a page (an embedded form) doesn't keep a hidden tab loaded; text typed in the page itself does.

@@ -31,6 +31,7 @@ Requires macOS 15 or later, Xcode 26 or later, and [XcodeGen](https://github.com
 
 ```sh
 swift test --package-path Packages/StaveCore   # model, storage and import tests
+scripts/test-fast.sh                           # the same tests, suites side by side (about 20 s)
 xcodegen generate
 xcodebuild build -project Stave.xcodeproj -scheme Stave -destination 'platform=macOS'
 ```
