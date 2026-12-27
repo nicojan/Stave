@@ -28,6 +28,9 @@ public protocol PageLifecycle: AnyObject {
     /// The user wants something that ends the tab's page (closing, removing or resetting it). False: the page asks about unsaved work first, and
     /// `proceed` runs if the user agrees. Optional: the default lets it go ahead.
     func tabMayClose(_ id: UUID, then proceed: @escaping @MainActor () -> Void) -> Bool
+    /// The same for several tabs that end together (a workspace being deleted): `proceed` runs once, now or when every page agreed; never if one
+    /// is to stay. Optional: the default runs it at once.
+    func tabsMayEnd(_ ids: [UUID], then proceed: @escaping @MainActor () -> Void)
 }
 
 extension PageLifecycle {
@@ -35,6 +38,7 @@ extension PageLifecycle {
     public func tabsLeftWithoutWindow(_ ids: [UUID]) {}
     public func tabWillClose(_ id: UUID) {}
     public func tabMayClose(_ id: UUID, then proceed: @escaping @MainActor () -> Void) -> Bool { true }
+    public func tabsMayEnd(_ ids: [UUID], then proceed: @escaping @MainActor () -> Void) { proceed() }
 }
 
 /// What one browser window shows and does. Views read it and call it; every write goes through `perform(_:)`,
@@ -83,7 +87,7 @@ public final class BrowserWindowModel: CommandBarWindow {
     /// then handed here too, so the page that loads it is a typed navigation.
     @ObservationIgnored public var loadTyped: ((_ tabID: UUID, _ url: String) -> Bool)?
 
-    @ObservationIgnored private let store: OrganizationStore
+    @ObservationIgnored let store: OrganizationStore
     @ObservationIgnored private let revision: StoreRevision
     @ObservationIgnored let livePages: LivePageRegistry
     @ObservationIgnored private let base: WindowState

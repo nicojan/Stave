@@ -203,13 +203,17 @@ final class FakeEvents: PageEvents {
     var leaveByUser: [Bool] = []
     var leaveDelay: Duration = .zero
     var shownForLeaving: [UUID] = []
-    func confirmLeave(tabID: UUID, origin: String?, byUser: Bool) async -> Bool {
+    func confirmLeave(tabID: UUID, origin: String?, byUser: Bool) async -> Bool? {
         leaveQuestions += 1
         leaveByUser.append(byUser)
         try? await Task.sleep(for: leaveDelay)
-        return leaveAnswer
+        return leaveDropped ? nil : leaveAnswer
     }
-    func showForLeaving(tabID: UUID) { shownForLeaving.append(tabID) }
+    /// The question is dropped, as when its page moves on first.
+    var leaveDropped = false
+    /// False: no window can show the tab.
+    var canShowForLeaving = true
+    func showForLeaving(tabID: UUID) -> Bool { shownForLeaving.append(tabID); return canShowForLeaving }
     /// False: no owner can be found for the page, so its downloads are refused.
     var hasOwner = true
     func downloadOwner(tabID: UUID) -> DownloadOwner? { hasOwner ? .profile(tabID) : nil }

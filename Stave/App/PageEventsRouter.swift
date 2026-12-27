@@ -170,19 +170,23 @@ final class PageEventsRouter: PageEvents {
         await environment.pageQuestions.prompt(pageHost: environment.pageHost, tabID: tabID, origin: origin, message: message, defaultText: defaultText)
     }
 
-    func confirmLeave(tabID: UUID, origin: String?, byUser: Bool) async -> Bool {
+    func confirmLeave(tabID: UUID, origin: String?, byUser: Bool) async -> Bool? {
         await environment.pageQuestions.confirmLeave(pageHost: environment.pageHost, tabID: tabID, origin: origin, byUser: byUser)
     }
 
-    func showForLeaving(tabID: UUID) {
+    /// A tab whose profile no window shows any more goes to the front browser window, which switches to it.
+    func showForLeaving(tabID: UUID) -> Bool {
         if let popup = popups.popup(tabID) {
             popup.window.makeKeyAndOrderFront(nil)
-        } else if let owner = privateController(for: tabID) {
+            return true
+        }
+        if let owner = privateController(for: tabID) {
             owner.model.select(tabID)
             owner.window.makeKeyAndOrderFront(nil)
-        } else {
-            controller(for: tabID)?.showForLeaving(tabID: tabID)
+            return true
         }
+        guard !isPrivatePage(tabID) else { return false }
+        return (controller(for: tabID) ?? controllers().first)?.showForLeaving(tabID: tabID) ?? false
     }
 
     func chooseFiles(tabID: UUID, allowsMultiple: Bool, allowsDirectories: Bool) async -> [URL]? {

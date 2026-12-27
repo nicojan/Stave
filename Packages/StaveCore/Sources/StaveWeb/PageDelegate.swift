@@ -68,10 +68,12 @@ extension QuestionAnswer {
     func confirm(tabID: UUID, origin: String?, message: String) async -> Bool
     func prompt(tabID: UUID, origin: String?, message: String, defaultText: String?) async -> String?
     /// "Leave this page?": the page has unsaved work and is closing, reloading or going elsewhere, because of the user (`byUser`: a close, a
-    /// reload) or of something in the page. False keeps it.
-    func confirmLeave(tabID: UUID, origin: String?, byUser: Bool) async -> Bool
-    /// The user is closing the tab and its page asks first: brings the tab and its window (or pop-up) to the front, so the question is seen.
-    func showForLeaving(tabID: UUID)
+    /// reload) or of something in the page. False keeps it. Nil: the question was dropped
+    /// (the page went away or moved on first), so nobody chose.
+    func confirmLeave(tabID: UUID, origin: String?, byUser: Bool) async -> Bool?
+    /// The user is closing the tab and its page asks first: brings the tab and its window (or pop-up) to the front, so the question is seen. False: no window
+    /// can show it.
+    func showForLeaving(tabID: UUID) -> Bool
     func chooseFiles(tabID: UUID, allowsMultiple: Bool, allowsDirectories: Bool) async -> [URL]?
     /// Whose downloads list the page's download joins. Nil: no owner can be found, and the download is refused.
     func downloadOwner(tabID: UUID) -> DownloadOwner?
@@ -103,6 +105,8 @@ struct NavigationRequest {
     var modifiers: NSEvent.ModifierFlags = []
     /// An `<a download>` link.
     var shouldDownload = false
+    /// The server sent the navigation under way on to this address.
+    var isRedirect = false
     /// The host of the frame that started the navigation (a clicked link's frame), nil when WebKit gives none or the frame has no web
     /// origin. The external-app question names it (plan 5, decision 22).
     var sourceHost: String? { MainActor.assumeIsolated { sourceHostReader?() ?? fixedSourceHost } }
@@ -117,6 +121,8 @@ struct NavigationRequest {
         type = action.navigationType
         modifiers = action.modifierFlags
         shouldDownload = action.shouldPerformDownload
+        // WebKit's private flag; without it a redirect counts as a navigation of its own, and is at worst asked about once more.
+        isRedirect = action.responds(to: NSSelectorFromString("_isRedirect")) && action.value(forKey: "_isRedirect") as? Bool == true
         // `action.sourceFrame` is imported as non-optional, but WebKit returns nil for app-started loads (a typed address, a restored
         // page, an opened file) and for new-window navigations on macOS before about 15.6, which traps in Swift (Apple forum threads
         // 806449 and 781748). So it is read through key-value coding, only in the external-app branch, and only its security origin is
@@ -275,11 +281,12 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
 
     public func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, preferences: WKWebpagePreferences) async -> (WKNavigationActionPolicy, WKWebpagePreferences) {
         let request = NavigationRequest(navigationAction)
+        if request.isMainFrame, !request.targetsNewWindow, !request.isRedirect { hasAgreedToLeave = false }
         var policy = decide(request)
         if policy == .allow, leavesForAnotherSite(request), let host {
             let allowed = allowedCount
             if await host.mayLeave(tabID) {
-                agreedToLeave = Date()
+                if allowed == allowedCount { hasAgreedToLeave = true }
             } else {
                 stayed(from: allowed)
                 policy = .cancel
@@ -293,15 +300,20 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
         return (policy, preferences)
     }
 
-    /// When the user (or a page with nothing to ask) agreed to the navigation now under way: its redirects, and WebKit's own question where it
-    /// does ask, are not asked about again.
-    var agreedToLeave: Date?
-    private static let agreementLifetime: TimeInterval = 10
-    var hasAgreedToLeave: Bool { agreedToLeave.map { Date().timeIntervalSince($0) < Self.agreementLifetime } ?? false }
+    /// The page (and the user) agreed to the main-frame navigation now under way, so its redirects, and WebKit's own question where it does ask,
+    /// aren't asked about again. It belongs to that one navigation: the next one, a commit or a failure ends it.
+    var hasAgreedToLeave = false
 
     private func leavesForAnotherSite(_ navigation: NavigationRequest) -> Bool {
-        guard navigation.isMainFrame, !navigation.targetsNewWindow, !hasAgreedToLeave, let shown = page?.lastCommittedURL.flatMap(SiteHost.normalized) else { return false }
-        return SiteHost.normalized(navigation.url) != shown
+        guard navigation.isMainFrame, !navigation.targetsNewWindow, let shown = page?.lastCommittedURL else { return false }
+        if navigation.isRedirect, hasAgreedToLeave { return false }
+        return Self.processSite(navigation.url) != Self.processSite(shown)
+    }
+
+    /// What WebKit gives a web process of its own, near enough: scheme and host. A local file (no host) is a site too, so an opened file with
+    /// unsaved work is asked before a web page replaces it.
+    private static func processSite(_ url: String) -> String {
+        "\(URLScheme.scheme(of: url) ?? "")://\(SiteHost.normalized(url) ?? "")"
     }
 
     func decide(_ navigation: NavigationRequest) -> WKNavigationActionPolicy {
@@ -465,7 +477,7 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
         mainFrameStarted = false
         provisionalNavigation = nil
         superseded = nil
-        agreedToLeave = nil
+        hasAgreedToLeave = false
         host?.leavesToReport.remove(tabID)
         allowedFrameHosts = []
         // Zoom follows the committed site, or goes back to 100 % (decision 12), so it never leaks to another site.
@@ -540,7 +552,7 @@ public final class PageDelegate: NSObject, WKNavigationDelegate, WKUIDelegate, W
             mainFrameProvisional = false
             mainFrameStarted = false
             provisionalNavigation = nil
-            agreedToLeave = nil
+            hasAgreedToLeave = false
             if let site { events?.cancelWaitingAuthQuestions(tabID: tabID, site: site) }
             // A load that fails or is stopped leaves the committed page shown: its site's agent goes back on.
             if let page { restoreCommittedSite(page: page) }

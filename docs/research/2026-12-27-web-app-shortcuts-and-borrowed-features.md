@@ -42,5 +42,6 @@ Every private piece is behind a check that it exists; without it the feature is 
 
 ## Known limits
 
-- Quitting, closing a window and deleting a workspace, a profile or a pop-up's opener don't ask about unsaved work. Closing, removing or resetting a tab, closing a pop-up, reloading, a link and a typed address do.
+- Deleting a profile doesn't ask about unsaved work (its own question names what goes). Everything else that ends a page does: closing, removing or resetting a tab, its pop-ups, closing a window, quitting, deleting a workspace, reloading, a link and a typed address. One "Cancel" stops the whole thing.
+- Back and Reload in the page's own context menu are WebKit's, and count as the page leaving: on a page told to stop asking they do nothing while it holds unsaved work. The menus and shortcuts always ask.
 - Text typed inside a frame of a page (an embedded form) doesn't keep a hidden tab loaded; text typed in the page itself does.

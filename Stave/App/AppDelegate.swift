@@ -14,6 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Open private windows. Never in `WindowSession`, never saved, never restored.
     var privateControllers: [PrivateWindowController] = []
     private var isTerminating = false
+    /// Pages are being asked whether Stave may quit.
+    private var isAskingToQuit = false
     /// True once every saved window is open. A launch that fails part-way must not save its partial set over the user's windows.
     private(set) var launchCompleted = false
     /// What the Workspaces menu and Settings show; refreshed when the key window, its workspaces or the ⌃1–9 setting change.
@@ -65,7 +67,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 sheet.sheetParent?.endSheet(sheet, returnCode: .cancel)
             }
         }
-        NSApp.terminate(nil)
+        // Always from a plain event: `.terminateLater` waits in a nested run loop, and one entered from the main queue (a task, a dispatched
+        // block) would keep that queue, and so the answer, from ever running.
+        NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0, inModes: [.common])
+    }
+
+    /// Every way of quitting comes here (⌘Q, the Dock, a logout). Pages with unsaved work are asked first; "Cancel" on any of them keeps Stave
+    /// open, as in every browser.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard launchCompleted, let host = environment?.pageHost, !host.livePageIDs.isEmpty else { return .terminateNow }
+        guard !isAskingToQuit else { return .terminateCancel }
+        isAskingToQuit = true
+        // The page on screen first: most often it is the one being worked in.
+        let shown = [frontController?.shownPage?.tabID].compactMap { $0 }
+        let order = shown + host.livePageIDs.filter { !shown.contains($0) }
+        Task { @MainActor in
+            let agreed = await host.pagesAgreeToEnd(order)
+            isAskingToQuit = false
+            sender.reply(toApplicationShouldTerminate: agreed)
+        }
+        return .terminateLater
     }
 
     /// Opening the database can take long (a pre-migration copy and the migration of a large file), so it runs off the main actor and the

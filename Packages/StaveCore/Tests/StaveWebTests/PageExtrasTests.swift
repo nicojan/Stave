@@ -163,6 +163,110 @@ extension WebKitTests.PageDelegateTests {
         #expect(events.closed.isEmpty, "leaving is not closing")
     }
 
+    /// Quitting, or closing a window: pages are asked in turn, one "stay" stops it, and no tab closes over it.
+    @Test func severalPagesAreAskedInTurn() async throws {
+        let host = makeHost()
+        let events = FakeEvents()
+        host.events = events
+        let (first, firstWindow) = try await editedPage(on: host)
+        let (second, secondWindow) = try await editedPage(on: host)
+        defer { for window in [firstWindow, secondWindow] { window.close() }; for page in [first, second] { host.close(page.tabID) } }
+        #expect(await !host.pagesAgreeToEnd([first.tabID, second.tabID]))
+        #expect(events.leaveQuestions == 1 && events.shownForLeaving == [first.tabID])
+        events.leaveAnswer = true
+        #expect(await host.pagesAgreeToEnd([first.tabID, UUID(), second.tabID]))
+        #expect(events.leaveQuestions == 3 && events.closed.isEmpty)
+        #expect(events.leaveByUser.allSatisfy { $0 })
+        // With no window to ask in, quitting must not wait for an answer nobody can give.
+        events.leaveAnswer = false
+        events.canShowForLeaving = false
+        #expect(await host.pagesAgreeToEnd([first.tabID]))
+        #expect(events.leaveQuestions == 3)
+    }
+
+    /// "Leave" is for one navigation. What the user types while it is still loading is asked about again: by ⌘W, and by the next link.
+    @Test func agreeingToLeaveIsForOneNavigation() async throws {
+        let host = makeHost()
+        let events = FakeEvents()
+        host.events = events
+        let (page, window) = try await editedPage(on: host)
+        defer { window.close(); host.close(page.tabID) }
+        let delegate = try delegate(of: page)
+        delegate.hasAgreedToLeave = true // a slow page elsewhere is on its way
+        host.closeLimit = .seconds(5)
+        #expect(!host.mayClose(page.tabID) {})
+        try await settle { events.leaveQuestions == 1 && !host.isClosing(page.tabID) }
+        #expect(events.leaveQuestions == 1)
+        _ = try? await page.webView.evaluateJavaScript("location.href = 'https://example.com/next'; 1")
+        try await settle { events.leaveQuestions == 2 }
+        #expect(events.leaveQuestions == 2 && !delegate.hasAgreedToLeave)
+        #expect(page.status.committedURL == "https://example.com/")
+    }
+
+    /// The page moved on by itself while the user's close was being asked about: the question is gone, the close isn't. Dropped with the page
+    /// still there, nobody chose, so it stays.
+    @Test func aDroppedQuestionKeepsTheUsersClose() async throws {
+        for movedOn in [true, false] {
+            let host = makeHost()
+            let events = FakeEvents()
+            host.events = events
+            events.leaveDelay = .milliseconds(400)
+            events.leaveDropped = true
+            host.closeLimit = .milliseconds(200)
+            let (page, window) = try await editedPage(on: host)
+            defer { window.close(); host.close(page.tabID) }
+            var closed = 0
+            #expect(!host.mayClose(page.tabID) { closed += 1 })
+            try await settle { events.leaveQuestions == 1 }
+            if movedOn { page.committed() }
+            try await settle { !host.isClosing(page.tabID) }
+            try await settle(10) { closed > 0 }
+            #expect(closed == (movedOn ? 1 : 0))
+        }
+    }
+
+    /// A page in an opened file has no host; a typed web address still asks about its unsaved work, and so does `http` to `https`.
+    @Test func everyChangeOfSiteCounts() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("leave-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("notes.html")
+        try "<p>x</p>".write(to: file, atomically: true, encoding: .utf8)
+        for opensFile in [true, false] {
+            let shown = opensFile ? "a file" : "http://a.example/", next = "https://a.example/"
+            let host = makeHost()
+            let page = host.page(for: request(), writer: writer)
+            defer { host.close(page.tabID) }
+            var asked = 0
+            host.closeAsker = { _ in asked += 1; return true }
+            if opensFile { host.loadFile(file, in: page.tabID) } else { page.webView.loadHTMLString("<p>x</p>", baseURL: URL(string: shown)) }
+            try await settle { page.status.committedURL != nil }
+            #expect(page.status.committedURL != nil)
+            asked = 0
+            host.loadTyped(next, in: page.tabID)
+            try await settle { asked > 0 }
+            #expect(asked == 1, "\(shown)")
+            page.webView.stopLoading()
+        }
+    }
+
+    /// The user's typed address stands against a navigation the page starts meanwhile.
+    @Test func aPageCannotReplaceTheUsersAddress() async throws {
+        let host = makeHost()
+        let page = host.page(for: request(), writer: writer)
+        defer { host.close(page.tabID) }
+        page.webView.loadHTMLString("<p>x</p>", baseURL: URL(string: "https://example.com/"))
+        try await settle { page.status.committedURL != nil }
+        host.closeAsker = { _ in false }
+        host.closeLimit = .milliseconds(300)
+        page.userStartedLoad()
+        async let typed = host.mayLeave(page.tabID)
+        try await settle { host.closingTabs[page.tabID] != nil }
+        clock.date += PageHost.userLoadWindow + 1
+        #expect(await !host.mayLeave(page.tabID))
+        #expect(await typed)
+    }
+
     /// The page answers only after the wait ran out and the navigation went ahead: its late report doesn't close the tab. A page that really
     /// closes itself still does.
     @Test func aLateAnswerAboutLeavingDoesNotCloseTheTab() async throws {

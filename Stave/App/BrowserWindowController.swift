@@ -42,6 +42,8 @@ final class BrowserWindowController: NSObject, NSWindowDelegate {
     /// link's opener tab, the link).
     var onOpenLinkInNewWindow: (BrowserWindowController, UUID, String) -> Void = { _, _, _ in }
     private(set) var isClosed = false
+    /// The window's pages are being asked whether it may close.
+    private var isAskingToClose = false
     /// True from the start of entering full screen until leaving it has finished.
     private var inFullScreen = false
 
@@ -286,6 +288,23 @@ final class BrowserWindowController: NSObject, NSWindowDelegate {
     private func frameChanged() {
         guard !isClosed else { return }
         syncFrame()
+    }
+
+    /// The user closes the window (its red button, ⇧⌘W): the pages that end with it may hold unsaved work and are asked first. That is the page
+    /// on screen and its pop-ups, or, with the last browser window, every page of browser windows.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard !isAskingToClose else { return false }
+        let host = environment.pageHost
+        let isLast = !peers().contains { $0 !== self && !$0.isClosed }
+        let ending = isLast ? host.persistentTabIDs : shownPage.map { environment.popups.ids(openedBy: $0.tabID) + [$0.tabID] } ?? []
+        guard !ending.isEmpty else { return true }
+        isAskingToClose = true
+        Task { @MainActor in
+            let agreed = await host.pagesAgreeToEnd(ending)
+            isAskingToClose = false
+            if agreed, !isClosed { window.close() }
+        }
+        return false
     }
 
     func windowWillClose(_ notification: Notification) {

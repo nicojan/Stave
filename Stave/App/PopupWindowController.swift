@@ -146,6 +146,9 @@ final class PopupRegistry {
         !(byOpener[tabID] ?? []).isEmpty
     }
 
+    /// The pop-ups' own page IDs, by the tab that opened them.
+    func ids(openedBy tabID: UUID) -> [UUID] { (byOpener[tabID] ?? []).map(\.id) }
+
     func popup(_ id: UUID) -> PopupWindowController? {
         byOpener.values.lazy.flatMap { $0 }.first { $0.id == id }
     }

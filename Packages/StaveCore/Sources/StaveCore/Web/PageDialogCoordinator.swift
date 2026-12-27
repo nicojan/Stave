@@ -39,14 +39,14 @@ public final class PageDialogCoordinator {
         return reply.text ?? ""
     }
 
-    /// "Leave this page?"; false (stay) when the user cancels or the question is dropped. When the user is leaving (`byUser`: a close, a reload)
+    /// "Leave this page?"; false (stay) when the user cancels, nil when the question is dropped or the page was told to stop asking. When the user is leaving (`byUser`: a close, a reload)
     /// it is always asked. A navigation the page or a click in it started goes through the page's gate, so a page that keeps reloading itself
     /// can be told to stop asking; it then stays where it is, with the user's work in it, and closing it still works.
-    public func leave(tabID: UUID, page: AnyObject, navigation: Int, origin: String?, byUser: Bool, isStale: @escaping () -> Bool) async -> Bool {
+    public func leave(tabID: UUID, page: AnyObject, navigation: Int, origin: String?, byUser: Bool, isStale: @escaping () -> Bool) async -> Bool? {
         let message = PageText.leaveDetail
-        if !byUser { return await ask(tabID: tabID, page: page, navigation: navigation, origin: origin, kind: .leave, message: message, isStale: isStale)?.accepted ?? false }
+        if !byUser { return await ask(tabID: tabID, page: page, navigation: navigation, origin: origin, kind: .leave, message: message, isStale: isStale)?.accepted }
         let request = DialogRequest(kind: .leave, origin: origin, message: message, offerToStop: false)
-        return await queues.askDialog(tabID: tabID, request: request, isStale: isStale)?.accepted ?? false
+        return await queues.askDialog(tabID: tabID, request: request, isStale: isStale)?.accepted
     }
 
     /// What was typed in a hidden tab's prompt, for the question it was typed for only: a later prompt (maybe from another site) never

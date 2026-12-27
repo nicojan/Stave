@@ -23,6 +23,8 @@ final class PrivateWindowController: NSObject, NSWindowDelegate {
     private var pendingLoads: [UUID: PendingLoad] = [:]
     private var focusTask: Task<Void, Never>?
     private(set) var isClosed = false
+    /// The window's pages are being asked whether it may close.
+    private var isAskingToClose = false
     /// This window's favicons, in memory only: nothing of a private window is written to disk, and they go with the window (decision 10).
     private let favicons = FaviconLoader(cacheFolder: nil)
     /// Find in page, as in a browser window (Safari finds in private windows too). Its text stays in memory with the window.
@@ -307,6 +309,20 @@ final class PrivateWindowController: NSObject, NSWindowDelegate {
         environment.downloads.dropOwner(.privateWindow(windowID))
     }
 
+    /// The user closes the window: every page of it ends for good, so those with unsaved work are asked first.
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard !isAskingToClose else { return false }
+        let ending = model.tabs.flatMap { environment.popups.ids(openedBy: $0.id) + [$0.id] }.filter { pageHost.existingPage($0) != nil }
+        guard !ending.isEmpty else { return true }
+        isAskingToClose = true
+        Task { @MainActor in
+            let agreed = await pageHost.pagesAgreeToEnd(ending)
+            isAskingToClose = false
+            if agreed, !isClosed { window.close() }
+        }
+        return false
+    }
+
     func windowWillClose(_ notification: Notification) {
         tearDown()
         onClose(self)
@@ -335,12 +351,19 @@ extension PrivateWindowController: PageLifecycle {
     }
 
     /// The user closes the tab: its page may hold unsaved work, and is asked first.
+    /// So may its pop-ups, which close with it.
     func tabMayClose(_ id: UUID, then proceed: @escaping @MainActor () -> Void) -> Bool {
-        pageHost.mayClose(id) { [weak self] in
+        let finish: @MainActor () -> Void = { [weak self] in
             let pageHadKeyboard = self?.window.firstResponder is WKWebView
             proceed()
             if pageHadKeyboard { self?.focusSelectedPage() }
         }
+        let popups = environment.popups.ids(openedBy: id)
+        guard !popups.isEmpty else { return pageHost.mayClose(id, then: finish) }
+        Task { @MainActor [pageHost] in
+            if await pageHost.pagesAgreeToEnd(popups + [id]) { finish() }
+        }
+        return false
     }
 
     func tabNavigated(_ id: UUID) {}

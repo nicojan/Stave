@@ -192,11 +192,38 @@ struct TabFocusTests {
         var asked: [UUID] = []
         var agreed: [@MainActor () -> Void] = []
         func tabMayClose(_ id: UUID, then proceed: @escaping @MainActor () -> Void) -> Bool { asked.append(id); agreed.append(proceed); return false }
+        var askedTogether: [UUID] = []
+        func tabsMayEnd(_ ids: [UUID], then proceed: @escaping @MainActor () -> Void) { askedTogether = ids; agreed.append(proceed) }
         func tabClosed(_ id: UUID) {}
         func tabUnloaded(_ id: UUID) {}
         func tabDeselected(_ id: UUID) {}
         func tabNavigated(_ id: UUID) {}
         func tabOpenedByUser(_ id: UUID) {}
+    }
+
+    /// A page in another workspace asks something: the window goes there. A tab that is gone can't be shown.
+    @Test func revealingATabSwitchesToItsWorkspace() throws {
+        let (model, ids) = try makeModel()
+        let home = model.snapshot.workspace.id
+        model.createWorkspace(name: "Other", icon: "", colorHex: "#336699")
+        #expect(model.snapshot.workspace.id != home)
+        #expect(model.reveal(ids[1], profileID: model.snapshot.profile.id))
+        #expect(model.snapshot.workspace.id == home && model.selectedTabID == ids[1])
+        #expect(!model.reveal(UUID(), profileID: nil))
+    }
+
+    /// Deleting a workspace waits for its pages, and does nothing when one is to stay.
+    @Test func deletingAWorkspaceAsksItsPages() throws {
+        let (model, ids) = try makeModel()
+        let home = model.snapshot.workspace.id
+        model.createWorkspace(name: "Other", icon: "", colorHex: "#336699")
+        let pages = Refusing()
+        model.pages = pages
+        model.requestDeleteWorkspace(home)
+        #expect(Set(pages.askedTogether) == Set(ids))
+        #expect(model.workspaces.contains { $0.id == home })
+        pages.agreed[0]()
+        #expect(!model.workspaces.contains { $0.id == home })
     }
 
     /// Every way the user closes a tab asks its page first; the page's own closing (`close`) goes ahead.

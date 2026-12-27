@@ -206,11 +206,27 @@ extension BrowserWindowController: PageLifecycle {
     func tabWillClose(_ id: UUID) { pageHost.flushTitle(id) }
 
     /// The user closes the tab: its page may hold unsaved work, and is asked first.
+    /// So may its pop-ups, which close with it.
     func tabMayClose(_ id: UUID, then proceed: @escaping @MainActor () -> Void) -> Bool {
-        pageHost.mayClose(id) { [weak self] in
+        let finish: @MainActor () -> Void = { [weak self] in
             let pageHadKeyboard = self?.window.firstResponder is WKWebView
             proceed()
             if pageHadKeyboard { self?.focusSelectedPage() }
+        }
+        let popups = environment.popups.ids(openedBy: id)
+        guard !popups.isEmpty else { return pageHost.mayClose(id, then: finish) }
+        Task { @MainActor [pageHost] in
+            if await pageHost.pagesAgreeToEnd(popups + [id]) { finish() }
+        }
+        return false
+    }
+
+    /// A workspace being deleted: its live pages, and their pop-ups, are asked in turn.
+    func tabsMayEnd(_ ids: [UUID], then proceed: @escaping @MainActor () -> Void) {
+        let pages = ids.flatMap { environment.popups.ids(openedBy: $0) + [$0] }.filter { pageHost.existingPage($0) != nil }
+        guard !pages.isEmpty else { return proceed() }
+        Task { @MainActor [pageHost] in
+            if await pageHost.pagesAgreeToEnd(pages) { proceed() }
         }
     }
 

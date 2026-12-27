@@ -9,6 +9,10 @@ struct ClosingTab {
     var token = UUID()
     /// The user is closing the tab; false for a page going elsewhere.
     let isUserClose: Bool
+    /// The user is behind it: a close, or an address, reload, Back or Forward of theirs. A page can't replace it with a wish of its own.
+    let byUser: Bool
+    /// The tab lives on whatever the page answers (the page goes elsewhere, a window closes, Stave quits), so a late report must not close it.
+    let keepsTab: Bool
     /// What was asked for, run once the page agrees.
     let proceed: @MainActor () -> Void
     /// The user chose to stay, the page went away, or something else was asked for instead.
@@ -32,15 +36,29 @@ extension PageHost {
     /// Whether what the user asked for may happen now. False: the page is being asked, and `proceed` runs when it agrees, or after `closeLimit`
     /// when it answers nothing (a hung page must not keep its tab).
     public func mayClose(_ tabID: UUID, then proceed: @escaping @MainActor () -> Void) -> Bool {
-        mayEnd(tabID, ClosingTab(isUserClose: true, proceed: proceed, declined: {}))
+        mayEnd(tabID, ClosingTab(isUserClose: true, byUser: true, keepsTab: false, proceed: proceed, declined: {}))
     }
 
     /// Whether the page may go to another site. WebKit runs `beforeunload` itself when a page goes to its own site or reloads, but not when the
     /// next page gets another web process, which is every other site (measured on macOS 27): a link or a typed address would silently drop
     /// unsaved work.
     func mayLeave(_ tabID: UUID) async -> Bool {
-        await withCheckedContinuation { continuation in
-            let asked = ClosingTab(isUserClose: false, proceed: { continuation.resume(returning: true) }, declined: { continuation.resume(returning: false) })
+        await agrees(tabID, isUserClose: false)
+    }
+
+    /// Whether every one of these pages may end, for something bigger than one tab: a window closing, Stave quitting, a workspace being deleted.
+    /// They are asked in turn, and the first "stay" ends it; pages that had agreed by then stay open and usable.
+    public func pagesAgreeToEnd(_ ids: [UUID]) async -> Bool {
+        for id in ids where existingPage(id) != nil {
+            guard await agrees(id, isUserClose: true) else { return false }
+        }
+        return true
+    }
+
+    private func agrees(_ tabID: UUID, isUserClose: Bool) async -> Bool {
+        let byUser = isUserClose || existingPage(tabID)?.userJustLoaded == true
+        return await withCheckedContinuation { continuation in
+            let asked = ClosingTab(isUserClose: isUserClose, byUser: byUser, keepsTab: true, proceed: { continuation.resume(returning: true) }, declined: { continuation.resume(returning: false) })
             if mayEnd(tabID, asked) { continuation.resume(returning: true) }
         }
     }
@@ -48,15 +66,16 @@ extension PageHost {
     /// True: go ahead, and neither of `closing`'s closures runs.
     private func mayEnd(_ tabID: UUID, _ closing: ClosingTab) -> Bool {
         guard let page = existingPage(tabID), !page.isClosed, page.status.failure == nil, page.webView.url != nil else { return true }
-        // The user's close stands: the page can't replace it by going somewhere else meanwhile.
-        if !closing.isUserClose, isClosing(tabID) {
+        // What the user asked for stands: the page can't replace it by going somewhere else meanwhile, nor can their own link replace a close.
+        if let current = closingTabs[tabID], current.byUser && !closing.byUser || current.isUserClose && !closing.isUserClose {
             closing.declined()
             return false
         }
         if leaveQuestions.contains(tabID) {
             // The question is up already, perhaps behind another tab or window: show it. Its answer settles this close too.
+            // With no window left to show it, nobody can answer.
+            if closing.isUserClose, events?.showForLeaving(tabID: tabID) != true { return true }
             replaceClosing(tabID, with: closing)
-            if closing.isUserClose { events?.showForLeaving(tabID: tabID) }
             return false
         }
         // Any other dialog blocks the page's script, so it can't be asked; the dialog is dropped with the page.
@@ -64,7 +83,7 @@ extension PageHost {
         // Already being asked: its answer settles the newer request too.
         if closingTabs[tabID] == nil {
             if closeAsker(page.webView) { return true }
-            if !closing.isUserClose { leavesToReport.insert(tabID) }
+            if closing.keepsTab { leavesToReport.insert(tabID) }
         }
         waitForClose(closing, tabID)
         return false

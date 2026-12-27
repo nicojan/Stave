@@ -102,18 +102,20 @@ extension PageDelegate {
     @objc(_webView:runBeforeUnloadConfirmPanelWithMessage:initiatedByFrame:completionHandler:)
     public func webView(_ webView: WKWebView, runBeforeUnloadConfirmPanelWithMessage message: String, initiatedBy frame: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void) {
         guard let page, isOpen, let events, let host else { return completionHandler(true) }
-        if hasAgreedToLeave { return completionHandler(true) }
-        let origin = Self.dialogOrigin(of: frame)
         let isClosing = host.isClosing(tabID)
-        let allowed = allowedCount
+        if hasAgreedToLeave, !isClosing { return completionHandler(true) }
+        if isClosing, !events.showForLeaving(tabID: tabID) { return completionHandler(true) }
+        let origin = Self.dialogOrigin(of: frame)
+        let isMainFrame = frame.isMainFrame
+        let allowed = allowedCount, commits = page.commitCount
         host.leaveQuestions.insert(tabID)
         pendingDialogs += 1
-        if isClosing { events.showForLeaving(tabID: tabID) }
         Task { @MainActor in
-            let leave = await events.confirmLeave(tabID: tabID, origin: origin, byUser: isClosing || page.userJustLoaded)
+            let answer = await events.confirmLeave(tabID: tabID, origin: origin, byUser: isClosing || page.userJustLoaded)
             pendingDialogs -= 1
-            // WebKit's own question about a navigation: a redirect of it to another site isn't asked about again.
-            if leave, !host.isClosing(tabID) { agreedToLeave = Date() }
+            // Dropped because the page went elsewhere meanwhile: what was asked about is gone, and a close the user asked for still stands.
+            let leave = answer ?? (page.commitCount != commits)
+            if leave, isMainFrame, !host.isClosing(tabID), allowed == allowedCount, mainFrameProvisional { hasAgreedToLeave = true }
             if host.existingPage(tabID) === page { host.leaveAnswered(tabID, leave: leave) }
             if !leave { stayed(from: allowed) }
             completionHandler(leave)

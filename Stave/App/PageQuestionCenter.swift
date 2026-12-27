@@ -67,7 +67,7 @@ final class PageQuestionCenter {
     }
 
     /// "Leave this page?" (`beforeunload`): false, staying, when the question is dropped.
-    func confirmLeave(pageHost: PageHost, tabID: UUID, origin: String?, byUser: Bool) async -> Bool {
+    func confirmLeave(pageHost: PageHost, tabID: UUID, origin: String?, byUser: Bool) async -> Bool? {
         guard let page = pageHost.existingPage(tabID), let isStale = staleCheck(pageHost: pageHost, tabID: tabID) else { return true }
         return await dialogs.leave(tabID: tabID, page: page, navigation: page.commitCount, origin: origin, byUser: byUser, isStale: isStale)
     }

@@ -35,7 +35,7 @@ struct WorkspaceSwitcher: View {
             isPresented: Binding(get: { presenter.pendingWorkspaceDelete != nil }, set: { if !$0 { presenter.pendingWorkspaceDelete = nil } })
         ) {
             Button(WorkspaceMenus.deleteButton, role: .destructive) {
-                if let pending = presenter.pendingWorkspaceDelete { model.deleteWorkspace(pending.id) }
+                if let pending = presenter.pendingWorkspaceDelete { model.requestDeleteWorkspace(pending.id) }
                 presenter.pendingWorkspaceDelete = nil
             }
             Button(WorkspaceEditorRules.cancelButton, role: .cancel) { presenter.pendingWorkspaceDelete = nil }

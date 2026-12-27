@@ -127,6 +127,9 @@ public final class PageHost {
         return page
     }
 
+    /// Every live page: tabs in every window, private ones and pop-ups.
+    public var livePageIDs: [UUID] { Array(pages.keys) }
+
     public func existingPage(_ tabID: UUID) -> LivePage? {
         pages[tabID]
     }
