@@ -61,8 +61,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func quit() {
         if NSApp.modalWindow != nil {
             // ⌘O's panel or an alert is running its own loop: end that, and quit from the ordinary one.
-            NSApp.abortModal()
             perform(#selector(quitAfterModal), with: nil, afterDelay: 0, inModes: [.default])
+            NSApp.abortModal()
             return
         }
         // Quit chosen again: show the question that is waiting.
@@ -73,10 +73,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         isAskingToQuit = true
         // The page on screen first: most often it is the one being worked in.
         let shown = [frontController?.shownPage?.tabID].compactMap { $0 }
-        let order = shown + host.livePageIDs.filter { !shown.contains($0) }
         let places = controllers.map { ($0, $0.model.place) }
         Task { @MainActor in
-            let agreed = await host.pagesAgreeToEnd(order)
+            let agreed = await host.pagesAgreeToEnd { shown + host.livePageIDs.filter { !shown.contains($0) } }
             isAskingToQuit = false
             guard agreed else { return }
             // The questions may have taken windows to other workspaces; the next launch opens where the user was.

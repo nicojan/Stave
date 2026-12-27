@@ -216,7 +216,7 @@ extension BrowserWindowController: PageLifecycle {
         let popups = environment.popups.ids(openedBy: id)
         guard !popups.isEmpty else { return pageHost.mayClose(id, then: finish) }
         Task { @MainActor [pageHost] in
-            if await pageHost.pagesAgreeToEnd(popups + [id]) { finish() }
+            if await pageHost.pagesAgreeToEnd({ popups + [id] }) { finish() }
         }
         return false
     }
@@ -227,7 +227,7 @@ extension BrowserWindowController: PageLifecycle {
         guard !pages.isEmpty else { return proceed() }
         let place = model.place
         Task { @MainActor [pageHost, model] in
-            guard await pageHost.pagesAgreeToEnd(pages) else { return }
+            guard await pageHost.pagesAgreeToEnd({ pages }) else { return }
             model.go(to: place) // the questions may have switched to the workspace being deleted
             proceed()
         }

@@ -171,16 +171,16 @@ extension WebKitTests.PageDelegateTests {
         let (first, firstWindow) = try await editedPage(on: host)
         let (second, secondWindow) = try await editedPage(on: host)
         defer { for window in [firstWindow, secondWindow] { window.close() }; for page in [first, second] { host.close(page.tabID) } }
-        #expect(await !host.pagesAgreeToEnd([first.tabID, second.tabID]))
+        #expect(await !host.pagesAgreeToEnd({ [first.tabID, second.tabID] }))
         #expect(events.leaveQuestions == 1 && events.shownForLeaving == [first.tabID])
         events.leaveAnswer = true
-        #expect(await host.pagesAgreeToEnd([first.tabID, UUID(), second.tabID]))
+        #expect(await host.pagesAgreeToEnd({ [first.tabID, UUID(), second.tabID] }))
         #expect(events.leaveQuestions == 3 && events.closed.isEmpty)
         #expect(events.leaveByUser.allSatisfy { $0 })
         // With no window to ask in, quitting must not wait for an answer nobody can give.
         events.leaveAnswer = false
         events.canShowForLeaving = false
-        #expect(await host.pagesAgreeToEnd([first.tabID]))
+        #expect(await host.pagesAgreeToEnd({ [first.tabID] }))
         #expect(events.leaveQuestions == 3)
     }
 
@@ -267,6 +267,39 @@ extension WebKitTests.PageDelegateTests {
         #expect(await typed)
     }
 
+    /// While one page's question waits, the user types in a tab that had nothing to ask, and opens another: both are asked before anything ends.
+    @Test func workDoneWhileAQuestionWaitsIsAskedAbout() async throws {
+        let host = makeHost()
+        let events = FakeEvents()
+        host.events = events
+        events.leaveAnswer = true
+        events.leaveDelay = .milliseconds(300)
+        let clean = UUID(), asks = UUID(), opened = UUID()
+        for id in [clean, asks, opened] {
+            let page = host.page(for: request(id), writer: writer)
+            page.webView.loadHTMLString("<p>x</p>", baseURL: URL(string: "https://example.com/"))
+            try await settle { page.status.committedURL != nil }
+        }
+        defer { for id in [clean, asks, opened] { host.close(id) } }
+        // Stands in for WebKit: a page holding work asks, is answered, and reports.
+        var holdsWork: Set<UUID> = [asks]
+        var askedPages: [UUID] = []
+        host.closeAsker = { webView in
+            guard let id = [clean, asks, opened].first(where: { host.existingPage($0)?.webView === webView }), holdsWork.contains(id) else { return true }
+            askedPages.append(id)
+            host.leaveQuestions.insert(id)
+            Task { @MainActor in
+                holdsWork.formUnion([clean, opened]) // meanwhile, the user works on
+                try? await Task.sleep(for: .milliseconds(50))
+                host.leaveAnswered(id, leave: true)
+                _ = host.pageReportedClose(id)
+            }
+            return false
+        }
+        #expect(await host.pagesAgreeToEnd { holdsWork.contains(opened) ? [clean, asks, opened] : [clean, asks] })
+        #expect(askedPages.first == asks && Set(askedPages) == [clean, asks, opened] && askedPages.count == 3)
+    }
+
     /// A hidden page stopped at its `alert()` still gets to ask about its unsaved work when Stave quits.
     @Test func aPageBehindAnAlertIsStillAsked() async throws {
         let host = makeHost()
@@ -279,7 +312,7 @@ extension WebKitTests.PageDelegateTests {
         page.webView.evaluateJavaScript("alert('hi')") { _, _ in }
         try await settle { host.hasPendingDialog(page.tabID) }
         #expect(host.hasPendingDialog(page.tabID))
-        #expect(await !host.pagesAgreeToEnd([page.tabID]))
+        #expect(await !host.pagesAgreeToEnd({ [page.tabID] }))
         #expect(events.leaveQuestions == 1)
     }
 

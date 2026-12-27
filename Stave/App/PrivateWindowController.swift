@@ -312,15 +312,19 @@ final class PrivateWindowController: NSObject, NSWindowDelegate {
     /// The user closes the window: every page of it ends for good, so those with unsaved work are asked first.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         guard !isAskingToClose else { return false }
-        let ending = model.tabs.flatMap { environment.popups.ids(openedBy: $0.id) + [$0.id] }.filter { pageHost.existingPage($0) != nil }
-        guard !ending.isEmpty else { return true }
+        guard !livePages.isEmpty else { return true }
         isAskingToClose = true
         Task { @MainActor in
-            let agreed = await pageHost.pagesAgreeToEnd(ending)
+            let agreed = await pageHost.pagesAgreeToEnd({ self.livePages })
             isAskingToClose = false
             if agreed, !isClosed { window.close() }
         }
         return false
+    }
+
+    /// The window's tabs that have a page, and their pop-ups.
+    private var livePages: [UUID] {
+        model.tabs.flatMap { environment.popups.ids(openedBy: $0.id) + [$0.id] }.filter { pageHost.existingPage($0) != nil }
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -361,7 +365,7 @@ extension PrivateWindowController: PageLifecycle {
         let popups = environment.popups.ids(openedBy: id)
         guard !popups.isEmpty else { return pageHost.mayClose(id, then: finish) }
         Task { @MainActor [pageHost] in
-            if await pageHost.pagesAgreeToEnd(popups + [id]) { finish() }
+            if await pageHost.pagesAgreeToEnd({ popups + [id] }) { finish() }
         }
         return false
     }

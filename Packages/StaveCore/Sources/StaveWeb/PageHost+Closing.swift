@@ -48,12 +48,24 @@ extension PageHost {
 
     /// Whether every one of these pages may end, for something bigger than one tab: a window closing, Stave quitting, a workspace being deleted.
     /// They are asked in turn, and the first "stay" ends it; pages that had agreed by then stay open and usable.
-    public func pagesAgreeToEnd(_ ids: [UUID]) async -> Bool {
-        for id in ids where existingPage(id) != nil {
-            await dropOtherDialogs(id)
-            guard await agrees(id, isUserClose: true) else { return false }
+    ///
+    /// The user can go on working while a question waits: open a tab, type in one that had nothing to ask. So `pages` is read again after every
+    /// round that showed a question, and the round is repeated until one shows none. Only a page the user chose to leave isn't asked twice.
+    public func pagesAgreeToEnd(_ pages: @MainActor () -> [UUID]) async -> Bool {
+        var left: Set<UUID> = []
+        while true {
+            var showedQuestion = false
+            for id in pages() where !left.contains(id) && existingPage(id) != nil {
+                await dropOtherDialogs(id)
+                chosenToLeave.remove(id)
+                guard await agrees(id, isUserClose: true) else { return false }
+                if chosenToLeave.remove(id) != nil {
+                    left.insert(id)
+                    showedQuestion = true
+                }
+            }
+            if !showedQuestion { return true }
         }
-        return true
     }
 
     /// A page behind an unanswered `alert()` can't be asked: its script is stopped there. The dialog would go with the page anyway, so it is
@@ -124,7 +136,7 @@ extension PageHost {
     /// "Leave this page?" was answered. Staying ends the close; leaving gives WebKit another `closeLimit` to report it.
     func leaveAnswered(_ tabID: UUID, leave: Bool) {
         leaveQuestions.remove(tabID)
-        if !leave { leavesToReport.remove(tabID) }
+        if leave { chosenToLeave.insert(tabID) } else { leavesToReport.remove(tabID) }
         guard let closing = closingTabs[tabID] else { return }
         if leave { arm(closing, tabID) } else { replaceClosing(tabID, with: nil) }
     }

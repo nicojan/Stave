@@ -7,5 +7,7 @@ extension NSWindow {
         NSApp.activate()
         if isMiniaturized { deminiaturize(nil) }
         makeKeyAndOrderFront(nil)
+        // macOS may refuse to bring an app forward over the one in use; the Dock icon then says something waits.
+        if !NSApp.isActive { NSApp.requestUserAttention(.criticalRequest) }
     }
 }

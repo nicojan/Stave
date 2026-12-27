@@ -299,15 +299,9 @@ final class BrowserWindowController: NSObject, NSWindowDelegate {
         let place = model.place
         Task { @MainActor in
             defer { isAskingToClose = false }
-            // Read again after each round: another window may have closed meanwhile, which makes this the last one and its pages end too.
-            var asked: Set<UUID> = []
-            while !isClosed {
-                let next = pagesEndingWithWindow.filter { !asked.contains($0) }
-                if next.isEmpty { break }
-                guard await environment.pageHost.pagesAgreeToEnd(next) else { return }
-                asked.formUnion(next)
-            }
-            guard !isClosed else { return }
+            // The pages are read again after each question: another window may have closed meanwhile, which makes this the last one and ends
+            // its other pages too.
+            guard await environment.pageHost.pagesAgreeToEnd({ self.pagesEndingWithWindow }), !isClosed else { return }
             model.go(to: place)
             window.close()
         }
