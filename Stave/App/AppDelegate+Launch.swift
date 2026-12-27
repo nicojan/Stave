@@ -54,6 +54,7 @@ extension AppDelegate {
             .compactMap { $0 }.joined(separator: "\n\n")
         alert.addButton(withTitle: PageChromeText.quitButton)
         alert.runModal()
+        reportLateLinks()
         NSApp.terminate(nil)
     }
 
@@ -68,6 +69,12 @@ extension AppDelegate {
         if !detail.isEmpty { alert.informativeText = detail }
         alert.addButton(withTitle: PageChromeText.quitButton)
         alert.runModal()
+        reportLateLinks()
         NSApp.terminate(nil)
+    }
+
+    /// Links that came while a launch-failure alert was up are named too, before Stave quits.
+    private func reportLateLinks() {
+        while case let late = pendingLinks.failAll(), !late.isEmpty { reportUnopened(late) }
     }
 }

@@ -274,7 +274,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func newWindow() {
         guard let environment, launchCompleted, !keyWindowIsBusy(for: .newWindow) else { return }
         let front = frontController
-        let base = front?.model.windowState ?? environment.session.states.last ?? (try? environment.store.restoredWindows().first) ?? nil
+        let base = front?.model.windowState ?? lastWindowState(environment)
         guard let base else { return }
         let state = WindowState(
             profileID: base.profileID, workspaceID: base.workspaceID, selectedTabID: nil,

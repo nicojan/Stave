@@ -60,7 +60,7 @@ extension AppDelegate {
             NSLog("Stave: could not read the profiles for a link from another app: \(error)")
             return ordered.first
         }
-        let last = environment.session.states.last ?? (try? store.restoredWindows().first) ?? nil
+        let last = lastWindowState(environment)
         let route = ExternalOpen.route(
             target: target, windows: windows, workspacesByProfile: workspaces,
             lastSession: last.map { (profileID: $0.profileID, workspaceID: $0.workspaceID) }
@@ -83,6 +83,11 @@ extension AppDelegate {
         }
     }
 
+    /// The last browser window, open or not: with none open, the one a quit would bring back.
+    func lastWindowState(_ environment: AppEnvironment) -> WindowState? {
+        environment.session.states.last ?? (try? environment.store.restoredWindows().first) ?? nil
+    }
+
     /// Browser windows, most recently active first: front to back as AppKit orders them, then any it doesn't list (minimized), newest first.
     private var controllersByRecency: [BrowserWindowController] {
         let order = NSApp.orderedWindows
@@ -95,7 +100,7 @@ extension AppDelegate {
     }
 
     /// A link that has nowhere to open is named to the user, never dropped.
-    private func reportUnopened(_ urls: [URL]) {
+    func reportUnopened(_ urls: [URL]) {
         guard let text = ExternalOpenText.unopenedLinks(urls.map(\.absoluteString)) else { return }
         NSLog("Stave: could not open \(urls.count) link(s) from another app")
         let alert = NSAlert()

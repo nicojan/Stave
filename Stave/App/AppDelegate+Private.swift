@@ -38,7 +38,7 @@ extension AppDelegate {
     }
 
     /// The profile a new private window belongs to (its throwaway session is shared with that profile's other private windows): the key
-    /// private window's, a key pop-up's (that of its opener tab's window), else the front browser window's, else the default profile's.
+    /// private window's, a key pop-up's (that of its opener tab's window), else the front browser window's, else (none open) the last one's, else the default profile's.
     private func privateWindowProfileID(_ environment: AppEnvironment) -> UUID? {
         if let keyPrivate { return keyPrivate.profileID }
         if let key = NSApp.keyWindow, let popup = environment.popups.all.first(where: { $0.window === Self.rootWindow(of: key) }) {
@@ -46,6 +46,7 @@ extension AppDelegate {
             if let profileID = try? environment.store.profileID(forTab: popup.openerTabID) { return profileID }
         }
         if let front = frontController { return front.model.snapshot.profile.id }
+        if let last = lastWindowState(environment) { return last.profileID }
         do {
             return try environment.store.ensureDefaultProfile().id
         } catch {
