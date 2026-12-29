@@ -36,7 +36,7 @@ final class AutoArchiveTimer {
     /// The first check since the Mac started only reads the clocks. The next follows once a wrong clock has had time to be corrected, so that
     /// someone who never keeps Stave open for the full interval still gets one.
     private func checkSoon() {
-        followUp?.cancel()
+        guard followUp == nil else { return } // once per launch
         followUp = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(180))
             guard !Task.isCancelled else { return }
