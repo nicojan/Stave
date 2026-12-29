@@ -272,7 +272,7 @@ public enum DownloadFilename {
             scalars = scalars.dropFirst()
         }
         var replacedScalars = String.UnicodeScalarView()
-        for scalar in scalars { replacedScalars.append(scalar == "/" || scalar == ":" ? "-" : scalar) }
+        for scalar in withoutIdleJoiners(Array(scalars)) { replacedScalars.append(scalar == "/" || scalar == ":" ? "-" : scalar) }
         let replaced = String(replacedScalars)
         let capped = cap(replaced)
         return capped.isEmpty ? "download" : capped
@@ -299,10 +299,51 @@ public enum DownloadFilename {
         if scalar.properties.generalCategory == .control { return true }
         switch scalar.value {
         case 0x200E, 0x200F, 0x202A...0x202E, 0x2066...0x2069: return true   // bidi marks and overrides
-        case 0x061C, 0x2028, 0x2029, 0x200B...0x200D, 0x2060, 0xFEFF: return true   // Arabic letter mark, line and paragraph separators, zero-width characters, word joiner, BOM
+        case 0x061C, 0x2028, 0x2029, 0x200B, 0x2060, 0xFEFF: return true   // Arabic letter mark, line and paragraph separators, zero-width space, word joiner, BOM
         // Soft hyphen, combining grapheme joiner, Mongolian vowel separator, invisible math operators, Hangul fillers (blank-looking letters).
-        // U+200C and U+200D go too, as the spec says: that breaks emoji ZWJ sequences and Persian and Indic names (Nico has been told).
+        // U+200C and U+200D are left to `withoutIdleJoiners`.
         case 0x00AD, 0x034F, 0x180E, 0x2061...0x2064, 0x115F, 0x1160, 0x3164, 0xFFA0: return true
+        default: return false
+        }
+    }
+
+    /// Drops each U+200C and U+200D that does no work, since it would only make two names look the same. One stays inside an emoji sequence
+    /// (U+200D only), and between two letters when either belongs to a script that uses joiners: a Persian ending on a Latin word has one too
+    /// (Nico, 2026-12-29).
+    private static func withoutIdleJoiners(_ scalars: [Unicode.Scalar]) -> [Unicode.Scalar] {
+        scalars.indices.compactMap { index in
+            let scalar = scalars[index]
+            guard scalar == "\u{200C}" || scalar == "\u{200D}" else { return scalar }
+            guard index > scalars.startIndex, index + 1 < scalars.endIndex else { return nil }
+            let before = scalars[index - 1], after = scalars[index + 1]
+            if scalar == "\u{200D}", endsEmoji(before), isEmoji(after) { return scalar }
+            // In a run of joiners only the last has a letter after it, and only the first has one before it, so look back past the run.
+            guard let letter = scalars[..<index].last(where: { $0 != "\u{200C}" && $0 != "\u{200D}" }) else { return nil }
+            return isLetter(letter) && isLetter(after) && (usesJoiners(letter) || usesJoiners(after)) ? scalar : nil
+        }
+    }
+
+    private static func isEmoji(_ scalar: Unicode.Scalar) -> Bool { scalar.properties.isEmoji && !scalar.isASCII }
+
+    /// An emoji, or what can follow one inside a sequence: the emoji variation selector and the end of a flag's tags.
+    private static func endsEmoji(_ scalar: Unicode.Scalar) -> Bool { isEmoji(scalar) || scalar == "\u{FE0F}" || scalar == "\u{E007F}" }
+
+    /// A letter, a digit or a mark on one.
+    private static func isLetter(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.properties.generalCategory {
+        case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter, .decimalNumber, .nonspacingMark, .spacingMark: return true
+        default: return false
+        }
+    }
+
+    /// Whether the scalar is in a block of a script that writes with joiners.
+    private static func usesJoiners(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x0600...0x08FF: return true                    // Arabic, Syriac, Thaana, N'Ko, Mandaic
+        case 0x0900...0x0DFF: return true                    // Devanagari to Sinhala
+        case 0x1000...0x109F, 0x1780...0x17FF: return true   // Myanmar, Khmer
+        case 0x1800...0x18AF: return true                    // Mongolian
+        case 0xFB50...0xFDFF, 0xFE70...0xFEFC: return true   // Arabic presentation forms
         default: return false
         }
     }

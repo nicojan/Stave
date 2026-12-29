@@ -37,6 +37,39 @@ import Testing
         #expect(DownloadFilename.sanitized("\u{200B}\u{FEFF}") == "download")
     }
 
+    /// The joiners stay where they do something: inside an emoji sequence, and beside a letter of a script that uses them (Persian, Hindi).
+    @Test func workingJoinersKept() {
+        let kept = [
+            "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}.png",             // family
+            "\u{2764}\u{FE0F}\u{200D}\u{1F525}.png",                       // heart on fire
+            "\u{1F9D1}\u{1F3FD}\u{200D}\u{1F4BB} notes.txt",               // technologist with a skin tone
+            "\u{0645}\u{06CC}\u{200C}\u{062E}\u{0648}\u{0627}\u{0647}\u{0645}.pdf",   // Persian
+            "PDF\u{200C}\u{0647}\u{0627}.zip",                              // a Persian ending on a Latin word
+            "\u{0915}\u{094D}\u{200D}\u{0937}.pdf"                         // Hindi half form
+        ]
+        for name in kept {
+            #expect(Array(DownloadFilename.sanitized(name).unicodeScalars) == Array(name.unicodeScalars), "\(name)")
+        }
+    }
+
+    /// Anywhere else a joiner is only a way to make two names look the same, so it goes.
+    @Test func idleJoinersRemoved() {
+        func scalars(_ name: String) -> [Unicode.Scalar] { Array(DownloadFilename.sanitized(name).unicodeScalars) }
+        for joiner in ["\u{200C}", "\u{200D}"] {
+            #expect(scalars("report.p\(joiner)df") == Array("report.pdf".unicodeScalars))
+            #expect(scalars("1\(joiner)2.pdf") == Array("12.pdf".unicodeScalars))
+            #expect(scalars("\(joiner)\u{0647}.pdf") == Array("\u{0647}.pdf".unicodeScalars))
+            #expect(scalars("\u{0647}.\(joiner)\u{0647}") == Array("\u{0647}.\u{0647}".unicodeScalars))
+            #expect(scalars("\u{0647}\(joiner)") == Array("\u{0647}".unicodeScalars))
+        }
+        // A run keeps one, and a zero-width space beside a joiner still goes.
+        #expect(scalars("\u{0645}\u{200C}\u{200C}\u{200B}\u{200C}\u{0647}") == Array("\u{0645}\u{200C}\u{0647}".unicodeScalars))
+        // U+200C has no work in an emoji sequence.
+        #expect(scalars("\u{1F468}\u{200C}\u{1F469}.png") == Array("\u{1F468}\u{1F469}.png".unicodeScalars))
+        // An override can't come in behind a joiner.
+        #expect(scalars("\u{0645}\u{200D}\u{202E}\u{0647}.pdf") == Array("\u{0645}\u{200D}\u{0647}.pdf".unicodeScalars))
+    }
+
     /// Blank-looking characters beyond the zero-width ones: soft hyphen, combining grapheme joiner, Mongolian vowel separator, invisible
     /// math operators, Hangul fillers.
     @Test func blankLookingCodePointsRemoved() {
