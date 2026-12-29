@@ -61,25 +61,25 @@ extension PageHost {
     /// leave isn't asked twice (the next one in its tab is); one that still hasn't answered is asked again only after a question, which can be up for minutes. Pages that are slow
     /// every time don't hold things up for ever: after three rounds without a question it is done.
     public func pagesAgreeToEnd(_ pages: @MainActor () -> [UUID]) async -> Bool {
-        var left: [UUID: Int] = [:], silent: Set<UUID> = [] // `left`: the document agreed to, as its page's commit count
+        var left: [UUID: UUID] = [:], silent: Set<UUID> = [] // `left`: per tab, the document the question was about
         var quietRounds = 0
         while true {
             var showedQuestion = false, waited = false
             for id in pages() where !(silent.contains(id) && unansweredAsks[id] != nil) {
-                guard let page = existingPage(id), left[id] != page.commitCount else { continue }
-                let commits = page.commitCount
+                guard let page = existingPage(id), left[id] != page.documentID else { continue }
+                let document = page.documentID
                 await dropOtherDialogs(id)
                 chosenToLeave.remove(id)
                 let asked = ContinuousClock.now
                 guard await agrees(id, isUserClose: true) else { return false }
                 if chosenToLeave.remove(id) != nil {
-                    left[id] = page.commitCount
+                    left[id] = document
                     showedQuestion = true
                 } else {
                     let took = ContinuousClock.now - asked
                     if took >= endLimit { silent.insert(id) }
                     // A page that went elsewhere meanwhile is another page, and hasn't been asked.
-                    if took > .milliseconds(500) || page.commitCount != commits { waited = true }
+                    if took > .milliseconds(500) || page.documentID != document { waited = true }
                 }
             }
             quietRounds = showedQuestion ? 0 : quietRounds + 1

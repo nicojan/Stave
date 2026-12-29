@@ -145,6 +145,8 @@ public final class LivePage {
     }
     /// How many main-frame commits this page has seen: a new value is a new document (the app's dialog gate resets on it).
     @ObservationIgnored public private(set) var commitCount = 0
+    /// Names the document shown: new with every commit, and never the same for two pages.
+    @ObservationIgnored private(set) var documentID = UUID()
     @ObservationIgnored var isShown = false
     /// Stave loaded this page by itself (a restored tab, or a stored tab shown again), and the user hasn't clicked, typed, reloaded or
     /// navigated in it since: it may not download (walkthrough fix 2), so a reopened page can't save a file with no click.
@@ -279,6 +281,7 @@ public final class LivePage {
     func committed() {
         guard !isClosed else { return }
         commitCount += 1
+        documentID = UUID()
         (webView as? PageWebView)?.hasCrashed = false
         restorePending = false
         holdsWrites = false

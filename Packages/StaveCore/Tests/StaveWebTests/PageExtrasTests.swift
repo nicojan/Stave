@@ -434,6 +434,35 @@ extension WebKitTests.PageDelegateTests {
         #expect(asked == [first, second, first])
     }
 
+    /// The same when the tab got a whole new page meanwhile (Back to Pinned Page), whose commits are counted from the start again.
+    @Test func leavingAPageSaysNothingAboutOneMadeAgain() async throws {
+        let host = makeHost()
+        let first = UUID(), second = UUID()
+        let open: @MainActor (UUID) async throws -> Void = { [self] id in
+            let page = host.page(for: request(id), writer: writer)
+            page.webView.loadHTMLString("<p>x</p>", baseURL: URL(string: "https://example.com/"))
+            try await settle { page.status.committedURL != nil }
+        }
+        for id in [first, second] { try await open(id) }
+        defer { for id in [first, second] { host.close(id) } }
+        var asked: [UUID] = []
+        host.closeAsker = { webView in
+            let id = host.existingPage(first)?.webView === webView ? first : second
+            asked.append(id)
+            host.leaveQuestions.insert(id)
+            Task { @MainActor in
+                if id == second {
+                    host.close(first)
+                    try? await open(first)
+                }
+                host.leaveAnswered(id, leave: true)
+            }
+            return false
+        }
+        #expect(await host.pagesAgreeToEnd { [first, second] })
+        #expect(asked == [first, second, first])
+    }
+
     /// The page went elsewhere by itself while its question was up. The user didn't choose to leave the new one, so it is asked too.
     @Test func aPageThatMovedOnByItselfIsAskedAgain() async throws {
         let host = makeHost()
