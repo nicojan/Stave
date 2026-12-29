@@ -35,6 +35,9 @@ extension OrganizationStore {
         try setSetting(SettingKeys.autoArchiveAfter, limit)
     }
 
+    /// How far past a check's own time a stamp may lie and say nothing about the clock: the check waits on pages while the user goes on.
+    private static let stampSlack: TimeInterval = 60
+
     /// The time the idle count starts at the earliest. With a limit set and no readable enable time (never written, or its value no longer
     /// decodes) the setting counts as turned on now, and that is written: falling back to each tab's `lastActiveAt` would archive every old
     /// tab at once.
@@ -43,9 +46,9 @@ extension OrganizationStore {
         let stored = try setting(SettingKeys.autoArchiveEnabledAt)
         // A clock that was wrong and then set right leaves times in the future, which would keep tabs from ever being idle: they become now.
         // But it may be this clock that is wrong, and behind, so the latest one is noted (`ClockDoubt`).
-        let future = Column("lastActiveAt") > now
+        let future = Column("lastActiveAt") > now.addingTimeInterval(Self.stampSlack)
         let latest = try [database.writer.read { db in try Tab.select(max(Column("lastActiveAt")), as: Date.self).fetchOne(db) }, stored].compactMap(\.self).max()
-        if let latest, latest > now {
+        if let latest, latest > now.addingTimeInterval(Self.stampSlack) {
             try doubtClock(until: latest)
             _ = try database.writer.write { db in try Tab.filter(future).updateAll(db, Column("lastActiveAt").set(to: now)) }
         }
@@ -67,11 +70,19 @@ extension OrganizationStore {
     public func checkClock(
         _ clockGuard: inout ClockJumpGuard, wall: Date, instant: ContinuousClock.Instant, reading: ClockReading? = nil
     ) -> ClockJumpGuard.Verdict {
-        if let reading { clockGuard.resume(from: (try? setting(SettingKeys.autoArchiveClock)) ?? nil, now: reading, instant: instant) }
+        let stored = (try? setting(SettingKeys.autoArchiveClock)) ?? nil
+        if let reading { clockGuard.resume(from: stored, now: reading, instant: instant) }
         let before = clockGuard
+        // Nothing but a wrong clock, then or now, puts this start of the Mac before the last check of an earlier one.
+        if !clockGuard.hasReference, let stored, stored.wall > wall {
+            do { try doubtClock(until: stored.wall) } catch {
+                NSLog("Stave: could not note that the clock is behind: \(error)")
+                return .skip(.noReference) // nothing was read into the guard, so the next check tries again
+            }
+        }
         // A restart of the Mac hides a jump since the last check. While the clock is in doubt the count starts again, or a right clock at last
         // would make every tab look old at once.
-        if !clockGuard.hasReference, let doubt = (try? setting(SettingKeys.autoArchiveClockDoubt)) ?? nil {
+        if !clockGuard.hasReference, let doubt = (try? setting(SettingKeys.autoArchiveClockDoubt)) ?? nil, doubt.restartsCount(wall: wall) {
             do {
                 try setSetting(SettingKeys.autoArchiveEnabledAt, wall)
                 try setSetting(SettingKeys.autoArchiveClockDoubt, doubt.afterRestart(wall: wall))

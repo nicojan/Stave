@@ -445,7 +445,7 @@ struct AutoArchiveTests {
         var clockGuard = ClockJumpGuard()
         let wall = Date(timeIntervalSince1970: 1_700_000_000)
         let start = ContinuousClock.now
-        #expect(clockGuard.verdict(wall: wall, instant: start) == .proceed) // the first check has no reference
+        #expect(clockGuard.verdict(wall: wall, instant: start) == .skip(.noReference)) // the first check only takes the readings
         // A normal 15 minutes.
         #expect(clockGuard.verdict(wall: wall.addingTimeInterval(900), instant: start.advanced(by: .seconds(900))) == .proceed)
         // Slept overnight: both clocks advanced 8 hours, so it is not a jump (sleep counts as idle).
@@ -479,7 +479,7 @@ struct AutoArchiveTests {
         _ = try world.tab("a")
         var clockGuard = ClockJumpGuard()
         let start = ContinuousClock.now
-        #expect(world.store.checkClock(&clockGuard, wall: world.clock.date, instant: start) == .proceed)
+        #expect(world.store.checkClock(&clockGuard, wall: world.clock.date, instant: start) == .skip(.noReference))
         world.clock.advance(by: 7 * Self.day) // the wall clock jumps a week; 15 minutes pass on the monotonic clock
         let first = world.store.checkClock(&clockGuard, wall: world.clock.date, instant: start.advanced(by: .seconds(900)))
         #expect(first == .skip(.wallClockJumpedForward))
@@ -504,7 +504,7 @@ struct AutoArchiveTests {
             )
         }
         var firstRun = ClockJumpGuard()
-        #expect(check(&firstRun, uptime: 1000) == .proceed)
+        #expect(check(&firstRun, uptime: 1000) == .skip(.noReference))
         world.clock.advance(by: 7 * Self.day) // an hour passes on the clock nobody can set
         var secondRun = ClockJumpGuard()
         #expect(check(&secondRun, uptime: 4600) == .skip(.wallClockJumpedForward))
@@ -514,10 +514,12 @@ struct AutoArchiveTests {
         var thirdRun = ClockJumpGuard()
         #expect(check(&thirdRun, uptime: 4600 + 10 * Self.hour) == .proceed)
         #expect(try world.archive() == 0)
-        // After a restart of the Mac the readings can't be compared, so the check proceeds.
+        // After a restart of the Mac the readings can't be compared, so the first check only takes new ones.
         world.clock.advance(by: 7 * Self.day)
         var fourthRun = ClockJumpGuard()
-        #expect(check(&fourthRun, boot: "two", uptime: 60) == .proceed)
+        #expect(check(&fourthRun, boot: "two", uptime: 60) == .skip(.noReference))
+        world.clock.advance(by: 900)
+        #expect(check(&fourthRun, boot: "two", uptime: 960) == .proceed)
         #expect(try world.archive() == 1)
     }
 
@@ -553,16 +555,16 @@ struct AutoArchiveTests {
         _ = try world.tab("a")
         world.clock.advance(by: -3000 * Self.day)
         for boot in ["one", "two"] {
-            #expect(firstCheck(world, boot: boot) == .proceed)
+            #expect(firstCheck(world, boot: boot) == .skip(.noReference))
             #expect(try world.archive() == 0)
             _ = try world.tab(boot)
             world.clock.advance(by: Self.hour)
         }
         world.clock.advance(by: 3000 * Self.day)
-        #expect(firstCheck(world, boot: "three") == .proceed)
+        #expect(firstCheck(world, boot: "three") == .skip(.noReference))
         #expect(try world.archive() == 0)
         world.clock.advance(by: 13 * Self.hour)
-        #expect(firstCheck(world, boot: "four") == .proceed)
+        #expect(firstCheck(world, boot: "four") == .skip(.noReference))
         #expect(try world.archive() == 3, "the clock is trusted again: this restart doesn't start the count again")
     }
 
@@ -572,13 +574,77 @@ struct AutoArchiveTests {
         try world.store.setAutoArchiveAfter(.hours12)
         world.clock.advance(by: 60 * Self.day)
         var clockGuard = ClockJumpGuard()
-        #expect(check(world, &clockGuard, boot: "one") == .proceed)
+        #expect(check(world, &clockGuard, boot: "one") == .skip(.noReference))
         world.clock.advance(by: -30 * Self.day)
         #expect(check(world, &clockGuard, boot: "one", uptime: 960) == .skip(.wallClockWentBack))
         _ = try world.tab("a")
         world.clock.advance(by: 30 * Self.day + Self.hour)
-        #expect(firstCheck(world, boot: "two") == .proceed)
+        #expect(firstCheck(world, boot: "two") == .skip(.noReference))
         #expect(try world.archive() == 0)
+    }
+
+    /// The Mac starts with a clock that is behind, but not so far that any tab's time is ahead of it: only the last check's own time shows it.
+    @Test func aClockBehindTheLastCheckIsDoubted() throws {
+        let world = try makeWorld()
+        try world.store.setAutoArchiveAfter(.hours12)
+        try world.store.setSetting(SettingKeys.autoArchiveEnabledAt, world.clock.date)
+        let tab = try world.tab("a")
+        world.clock.advance(by: 5 * Self.day)
+        _ = firstCheck(world, boot: "monday")
+        world.clock.advance(by: -2 * Self.day)
+        _ = firstCheck(world, boot: "saturday, really tuesday")
+        try world.store.markLeft(tabIDs: [tab.id])
+        world.clock.advance(by: 3 * Self.day)
+        _ = firstCheck(world, boot: "tuesday")
+        #expect(try world.archive() == 0)
+        world.clock.advance(by: 13 * Self.hour)
+        #expect(try world.archive() == 1)
+    }
+
+    /// The clock stays behind through more restarts than the doubt counts, and is then right.
+    @Test func aClockBehindForManyRestartsArchivesNothingOnceRight() throws {
+        let world = try makeWorld()
+        try world.store.setAutoArchiveAfter(.hours12)
+        _ = try world.tab("a")
+        world.clock.advance(by: -3000 * Self.day)
+        for boot in 1...(ClockDoubt.limit + 3) {
+            _ = firstCheck(world, boot: "\(boot)")
+            #expect(try world.archive() == 0)
+            _ = try world.tab("\(boot)")
+            world.clock.advance(by: Self.hour)
+        }
+        world.clock.advance(by: 3000 * Self.day)
+        _ = firstCheck(world, boot: "right")
+        #expect(try world.archive() == 0)
+        #expect(try world.store.setting(SettingKeys.autoArchiveClockDoubt) == nil)
+    }
+
+    /// The Mac starts with its clock a month ahead and corrects it minutes later: the first check only takes the readings.
+    @Test func aClockAheadAtStartupArchivesNothing() throws {
+        let world = try makeWorld()
+        try world.store.setAutoArchiveAfter(.hours12)
+        _ = try world.tab("a")
+        _ = firstCheck(world, boot: "one")
+        world.clock.advance(by: 30 * Self.day)
+        var clockGuard = ClockJumpGuard()
+        #expect(check(world, &clockGuard, boot: "two") == .skip(.noReference))
+        world.clock.advance(by: 900 - 30 * Self.day)
+        #expect(check(world, &clockGuard, boot: "two", uptime: 960) == .skip(.wallClockWentBack))
+        world.clock.advance(by: 900)
+        #expect(check(world, &clockGuard, boot: "two", uptime: 1860) == .proceed)
+        #expect(try world.archive() == 0)
+    }
+
+    /// A tab viewed while a check waits on a page is stamped after the check's own time. That says nothing about the clock.
+    @Test func aTabViewedDuringTheCheckIsNoDoubt() throws {
+        let world = try makeWorld()
+        try world.store.setAutoArchiveAfter(.hours12)
+        let started = world.clock.date
+        world.clock.advance(by: 5)
+        let tab = try world.tab("a")
+        _ = try world.store.archiveIdleTabs(profileID: world.profile.id, now: started, limit: .hours12, shown: [], busy: [])
+        #expect(try world.store.setting(SettingKeys.autoArchiveClockDoubt) == nil)
+        #expect(try world.stamp(tab.id) == tab.lastActiveAt)
     }
 
     /// A time years ahead is never reached, so the doubt ends after a few restarts and archiving goes on.
@@ -593,7 +659,7 @@ struct AutoArchiveTests {
         while archived == 0, restarts < 20 {
             restarts += 1
             world.clock.advance(by: 13 * Self.hour)
-            #expect(firstCheck(world, boot: "\(restarts)") == .proceed)
+            #expect(firstCheck(world, boot: "\(restarts)") == .skip(.noReference))
             archived = try world.archive()
         }
         #expect(archived == 1 && restarts == ClockDoubt.limit + 1)

@@ -10,6 +10,7 @@ final class AutoArchiveTimer {
     private let controllers: () -> [BrowserWindowController]
     private lazy var schedule = AutoArchiveSchedule { [weak self] in self?.startCheck() }
     private var tick: Task<Void, Never>?
+    private var followUp: Task<Void, Never>?
     /// One check at a time: a media check can take a moment, and a second check over the same tabs would only repeat it.
     private var checkTask: Task<Void, Never>?
     /// Skips a check after the wall clock jumped, and starts over from the new reading.
@@ -32,11 +33,23 @@ final class AutoArchiveTimer {
         }
     }
 
+    /// The first check since the Mac started only reads the clocks. The next follows once a wrong clock has had time to be corrected, so that
+    /// someone who never keeps Stave open for the full interval still gets one.
+    private func checkSoon() {
+        followUp?.cancel()
+        followUp = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(180))
+            guard !Task.isCancelled else { return }
+            self?.schedule.requestCheck()
+        }
+    }
+
     /// The saved windows are open and their selected tabs are registered: a waiting check may run.
     func launchCompleted() { schedule.launchCompleted() }
 
     func stop() {
         tick?.cancel()
+        followUp?.cancel()
         checkTask?.cancel()
     }
 
@@ -53,7 +66,11 @@ final class AutoArchiveTimer {
         // Every tick reads both clocks, whatever the setting says, so the reference is never old.
         let now = Date()
         if case .skip(let reason) = environment.store.checkClock(&clockGuard, wall: now, instant: ContinuousClock.now, reading: .current(wall: now)) {
-            NSLog("Stave: the clock jumped (\(reason)); skipping this idle-tab check")
+            if reason == .noReference {
+                checkSoon()
+            } else {
+                NSLog("Stave: the clock jumped (\(reason)); skipping this idle-tab check")
+            }
             return
         }
         let store = environment.store

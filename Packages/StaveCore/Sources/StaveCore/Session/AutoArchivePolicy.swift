@@ -105,6 +105,8 @@ public struct ClockJumpGuard: Sendable {
     public enum Reason: Sendable, Equatable {
         case wallClockWentBack
         case wallClockJumpedForward
+        /// The first check since the Mac started: there is nothing to compare the clock with yet.
+        case noReference
     }
 
     /// How much more the wall clock may advance than the monotonic clock before it counts as a jump.
@@ -119,18 +121,18 @@ public struct ClockJumpGuard: Sendable {
     public init() {}
 
     /// Before the first check since launch: takes the reading the last run stored as the reference, if the Mac hasn't restarted since (`now`'s
-    /// uptime can only be compared within one start). After a restart there is no reference, and the first check proceeds.
+    /// uptime can only be compared within one start). After a restart there is no reference, and the first check archives nothing.
     public mutating func resume(from stored: ClockReading?, now: ClockReading, instant: ContinuousClock.Instant) {
         guard lastWall == nil, let stored, stored.bootID == now.bootID, stored.uptime <= now.uptime else { return }
         lastWall = stored.wall
         lastInstant = instant.advanced(by: .seconds(stored.uptime - now.uptime))
     }
 
-    /// The verdict for a check at these two readings, which also become the reference for the next one. The first check has no
-    /// reference and proceeds.
+    /// The verdict for a check at these two readings, which also become the reference for the next one. The first check has no reference and
+    /// is skipped: a Mac can start with a wrong clock and correct it minutes later, which the next check then sees.
     public mutating func verdict(wall: Date, instant: ContinuousClock.Instant) -> Verdict {
         defer { lastWall = wall; lastInstant = instant }
-        guard let lastWall, let lastInstant else { return .proceed }
+        guard let lastWall, let lastInstant else { return .skip(.noReference) }
         let wallElapsed = wall.timeIntervalSince(lastWall)
         if wallElapsed < 0 { return .skip(.wallClockWentBack) }
         let (seconds, attoseconds) = lastInstant.duration(to: instant).components
@@ -165,7 +167,8 @@ public struct ClockReading: Codable, Sendable, Equatable {
 }
 
 /// The clock went back past a time Stave had seen. Until it passes that time again it may be the one that is wrong, so each restart of the Mac
-/// starts the idle count again. A time years ahead was simply wrong and is never reached: after `limit` restarts it is forgotten.
+/// starts the idle count again. A time years ahead was simply wrong and is never reached: after `limit` restarts the count is left alone, until
+/// the clock does pass that time (it was behind all along), which starts it a last time.
 public struct ClockDoubt: Codable, Sendable, Equatable {
     public static let limit = 5
 
@@ -176,7 +179,11 @@ public struct ClockDoubt: Codable, Sendable, Equatable {
         self.until = until; self.restarts = restarts
     }
 
+    /// Whether this restart of the Mac starts the idle count again.
+    func restartsCount(wall: Date) -> Bool { wall >= until || restarts < Self.limit }
+
+    /// What is left of the doubt after a restart that did: nil once the clock has passed the time.
     func afterRestart(wall: Date) -> ClockDoubt? {
-        wall >= until || restarts + 1 >= Self.limit ? nil : ClockDoubt(until: until, restarts: restarts + 1)
+        wall >= until ? nil : ClockDoubt(until: until, restarts: restarts + 1)
     }
 }
