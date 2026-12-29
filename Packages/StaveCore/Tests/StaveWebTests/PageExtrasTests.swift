@@ -46,7 +46,9 @@ extension WebKitTests.PageDelegateTests {
         page.webView.loadHTMLString("<p>x</p>", baseURL: URL(string: "https://example.com/"))
         #expect(try await waitUntil { !page.webView.isLoading && page.webView.url != nil })
 
-        for (phase, amount) in [(1, 0.0), (2, 0.4), (2, 0.4), (4, 0.0)] as [(Int64, Double)] { page.webView.magnify(with: try pinchEvent(phase: phase, amount: amount)) }
+        for (phase, amount) in [(.began, 0), (.changed, 0.4), (.changed, 0.4), (.ended, 0)] as [(NSEvent.Phase, CGFloat)] {
+            page.webView.magnify(with: PinchEvent(phase: phase, amount: amount, in: window))
+        }
         #expect(try await waitUntil { page.webView.magnification > 1 })
         #expect(try await waitUntil(seconds: 3) { page.isPinchZoomed })
         host.resetZoom(page.tabID)
@@ -75,18 +77,6 @@ extension WebKitTests.PageDelegateTests {
         page.webView.goBack()
         #expect(try await waitUntil { page.status.committedURL == server.url("/one") && page.webView.magnification > 1 })
         #expect(try await waitUntil(seconds: 3) { page.isPinchZoomed })
-    }
-
-    /// A trackpad's magnify event: AppKit has no way to make one, so it is built from the event fields (type 29, subtype 8).
-    private func pinchEvent(phase: Int64, amount: Double) throws -> NSEvent {
-        let event = try #require(CGEvent(source: nil))
-        event.type = try #require(CGEventType(rawValue: 29))
-        event.setIntegerValueField(try #require(CGEventField(rawValue: 110)), value: 8)
-        event.setDoubleValueField(try #require(CGEventField(rawValue: 113)), value: amount)
-        event.setIntegerValueField(try #require(CGEventField(rawValue: 132)), value: phase)
-        let pinch = try #require(NSEvent(cgEvent: event))
-        #expect(pinch.type == .magnify)
-        return pinch
     }
 
     /// WebKit's own muted state follows the tab, and a page made again for a muted tab starts muted.
@@ -871,4 +861,26 @@ extension WebKitTests.PageDelegateTests {
         #expect(closed == 1)
         host.close(page.tabID)
     }
+}
+
+/// A trackpad's magnify event. AppKit has no way to make one, and the raw event fields behind it mean different things on different systems.
+private final class PinchEvent: NSEvent {
+    private let step: (phase: NSEvent.Phase, amount: CGFloat, window: NSWindow)
+
+    init(phase: NSEvent.Phase, amount: CGFloat, in window: NSWindow) {
+        step = (phase, amount, window)
+        super.init()
+    }
+
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError("not decoded") }
+
+    override var type: NSEvent.EventType { .magnify }
+    override var phase: NSEvent.Phase { step.phase }
+    override var momentumPhase: NSEvent.Phase { [] }
+    override var magnification: CGFloat { step.amount }
+    override var window: NSWindow? { step.window }
+    override var windowNumber: Int { step.window.windowNumber }
+    override var locationInWindow: NSPoint { NSPoint(x: 100, y: 100) }
+    override var modifierFlags: NSEvent.ModifierFlags { [] }
+    override var timestamp: TimeInterval { ProcessInfo.processInfo.systemUptime }
 }
