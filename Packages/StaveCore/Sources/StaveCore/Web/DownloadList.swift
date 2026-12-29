@@ -315,8 +315,8 @@ public enum DownloadFilename {
             let scalar = scalars[index]
             guard scalar == "\u{200C}" || scalar == "\u{200D}" else { return scalar }
             guard index > scalars.startIndex, index + 1 < scalars.endIndex else { return nil }
-            let before = scalars[index - 1], after = scalars[index + 1]
-            if scalar == "\u{200D}", endsEmoji(before), isEmoji(after) { return scalar }
+            let after = scalars[index + 1]
+            if scalar == "\u{200D}", endsEmoji(scalars[..<index]), isEmoji(after) { return scalar }
             // In a run of joiners only the last has a letter after it, and only the first has one before it, so look back past the run.
             guard let letter = scalars[..<index].last(where: { $0 != "\u{200C}" && $0 != "\u{200D}" }) else { return nil }
             return isLetter(letter) && isLetter(after) && (usesJoiners(letter) || usesJoiners(after)) ? scalar : nil
@@ -325,8 +325,10 @@ public enum DownloadFilename {
 
     private static func isEmoji(_ scalar: Unicode.Scalar) -> Bool { scalar.properties.isEmoji && !scalar.isASCII }
 
-    /// An emoji, or what can follow one inside a sequence: the emoji variation selector and the end of a flag's tags.
-    private static func endsEmoji(_ scalar: Unicode.Scalar) -> Bool { isEmoji(scalar) || scalar == "\u{FE0F}" || scalar == "\u{E007F}" }
+    /// Whether the scalars end in an emoji, with what can follow one inside a sequence: the emoji variation selector and a flag's tags.
+    private static func endsEmoji(_ scalars: ArraySlice<Unicode.Scalar>) -> Bool {
+        scalars.last { $0 != "\u{FE0F}" && !(0xE0020...0xE007F).contains($0.value) }.map(isEmoji) ?? false
+    }
 
     /// A letter, a digit or a mark on one.
     private static func isLetter(_ scalar: Unicode.Scalar) -> Bool {
@@ -381,6 +383,7 @@ public enum DownloadFilename {
             kept.append(character)
             used += size
         }
+        while let last = kept.unicodeScalars.last, last == "\u{200C}" || last == "\u{200D}" { kept.unicodeScalars.removeLast() }
         return kept + ext
     }
 }

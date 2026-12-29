@@ -66,6 +66,13 @@ import Testing
         #expect(scalars("\u{0645}\u{200C}\u{200C}\u{200B}\u{200C}\u{0647}") == Array("\u{0645}\u{200C}\u{0647}".unicodeScalars))
         // U+200C has no work in an emoji sequence.
         #expect(scalars("\u{1F468}\u{200C}\u{1F469}.png") == Array("\u{1F468}\u{1F469}.png".unicodeScalars))
+        // A variation selector on a letter makes no emoji of it.
+        #expect(!scalars("report\u{FE0F}\u{200D}\u{1F525}.pdf").contains("\u{200D}"))
+        // A long name cut behind a joiner doesn't keep it before the extension.
+        for lead in ["", "a"] {
+            let long = scalars(lead + String(repeating: "\u{06CC}\u{200C}", count: 100) + "\u{06CC}.pdf")
+            #expect(long[long.count - 5] == "\u{06CC}")
+        }
         // An override can't come in behind a joiner.
         #expect(scalars("\u{0645}\u{200D}\u{202E}\u{0647}.pdf") == Array("\u{0645}\u{200D}\u{0647}.pdf".unicodeScalars))
     }
