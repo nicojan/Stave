@@ -115,6 +115,7 @@ public final class LivePage {
     public private(set) var isMuted = false
     /// The page is pinched larger than its size.
     public private(set) var isPinchZoomed = false
+    @ObservationIgnored private var magnifySettled: Task<Void, Never>?
     @ObservationIgnored private var audioObserver: PlayingAudioObserver?
 
     @ObservationIgnored weak var writer: PageWriter?
@@ -202,6 +203,7 @@ public final class LivePage {
         (webView as? PageWebView)?.onUserAction = { [weak self] in self?.userActed() }
         (webView as? PageWebView)?.onUserNavigation = { [weak self] in self?.userNavigated() }
         (webView as? PageWebView)?.onUserReload = { [weak self] in self?.userStartedLoad() }
+        (webView as? PageWebView)?.onMagnify = { [weak self] in self?.magnified() }
     }
 
     /// The user clicked or typed in the page, or reloaded, went back or forward, or typed an address for it.
@@ -282,6 +284,7 @@ public final class LivePage {
         holdsWrites = false
         status.failure = nil
         updateNavigationState()
+        updatePinchZoomed() // a new document starts at its own size
         guard let url = webView.url?.absoluteString, !url.isEmpty else { return }
         status.url = url
         lastCommittedURL = url
@@ -439,13 +442,27 @@ public final class LivePage {
             webView.observe(\.canGoForward, options: [.new]) { [weak self] _, _ in
                 MainActor.assumeIsolated { self?.updateNavigationState() }
             },
-            webView.observe(\.magnification, options: [.new]) { [weak self] webView, _ in
-                MainActor.assumeIsolated {
-                    let pinched = webView.magnification > 1
-                    if let self, self.isPinchZoomed != pinched { self.isPinchZoomed = pinched }
-                }
+            webView.observe(\.magnification, options: [.new]) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.updatePinchZoomed() }
             },
         ]
+    }
+
+    /// WebKit sends the `magnification` notice only when code sets it, so after a gesture it is read here: at once, and again when the bounce
+    /// back or the double tap's animation is over.
+    private func magnified() {
+        updatePinchZoomed()
+        magnifySettled?.cancel()
+        magnifySettled = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
+            self?.updatePinchZoomed()
+        }
+    }
+
+    func updatePinchZoomed() {
+        let pinched = webView.magnification > 1
+        if isPinchZoomed != pinched { isPinchZoomed = pinched }
     }
 
     /// The URL shown follows KVO. A load's URL is written on commit; a change with nothing loading is a

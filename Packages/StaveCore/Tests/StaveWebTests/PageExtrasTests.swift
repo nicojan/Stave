@@ -32,6 +32,40 @@ extension WebKitTests.PageDelegateTests {
         host.close(page.tabID)
     }
 
+    /// A real pinch arrives as gesture events, and WebKit sends no change notice for its `magnification` then: Actual Size stayed off after
+    /// one (seen by hand 2026-12-29).
+    @Test func actualSizeUndoesATrackpadPinch() async throws {
+        let host = makeHost()
+        let page = host.page(for: request(), writer: writer)
+        let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 300, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        page.webView.frame = NSRect(x: 0, y: 0, width: 300, height: 200)
+        window.contentView?.addSubview(page.webView)
+        window.orderFrontRegardless()
+        page.webView.loadHTMLString("<p>x</p>", baseURL: URL(string: "https://example.com/"))
+        #expect(try await waitUntil { !page.webView.isLoading && page.webView.url != nil })
+
+        for (phase, amount) in [(1, 0.0), (2, 0.4), (2, 0.4), (4, 0.0)] as [(Int64, Double)] { page.webView.magnify(with: try pinchEvent(phase: phase, amount: amount)) }
+        #expect(try await waitUntil { page.webView.magnification > 1 })
+        #expect(try await waitUntil(seconds: 3) { page.isPinchZoomed })
+        host.resetZoom(page.tabID)
+        #expect(try await waitUntil(seconds: 3) { page.webView.magnification == 1 && !page.isPinchZoomed })
+        host.close(page.tabID)
+    }
+
+    /// A trackpad's magnify event: AppKit has no way to make one, so it is built from the event fields (type 29, subtype 8).
+    private func pinchEvent(phase: Int64, amount: Double) throws -> NSEvent {
+        let event = try #require(CGEvent(source: nil))
+        event.type = try #require(CGEventType(rawValue: 29))
+        event.setIntegerValueField(try #require(CGEventField(rawValue: 110)), value: 8)
+        event.setDoubleValueField(try #require(CGEventField(rawValue: 113)), value: amount)
+        event.setIntegerValueField(try #require(CGEventField(rawValue: 132)), value: phase)
+        let pinch = try #require(NSEvent(cgEvent: event))
+        #expect(pinch.type == .magnify)
+        return pinch
+    }
+
     /// WebKit's own muted state follows the tab, and a page made again for a muted tab starts muted.
     @Test func muteFollowsTheTab() throws {
         let host = makeHost()

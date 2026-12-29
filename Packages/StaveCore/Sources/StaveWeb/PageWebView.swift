@@ -24,6 +24,8 @@ public final class PageWebView: WKWebView {
     var onUserNavigation: (() -> Void)?
     /// Called on `reload()` and `reloadFromOrigin()`, which only the app's commands call; a page's `location.reload()` never comes here.
     var onUserReload: (() -> Void)?
+    /// Called after each pinch or two-finger double tap event: WebKit changes `magnification` then without a change notice.
+    var onMagnify: (() -> Void)?
     /// The host's clock, so tests can age a choice.
     var now: () -> Date = Date.init
     private var choice: (kind: LinkMenuChoice, at: Date)?
@@ -91,6 +93,16 @@ public final class PageWebView: WKWebView {
     override public func keyDown(with event: NSEvent) {
         onUserAction?()
         super.keyDown(with: event)
+    }
+
+    override public func magnify(with event: NSEvent) {
+        super.magnify(with: event)
+        onMagnify?()
+    }
+
+    override public func smartMagnify(with event: NSEvent) {
+        super.smartMagnify(with: event)
+        onMagnify?()
     }
 
     /// The page's process ended and nothing has loaded since. WebKit still takes every ⌘ key then, for a page that will never answer, so ⌘R and
