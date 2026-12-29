@@ -24,6 +24,7 @@ final class LoopbackServer: @unchecked Sendable {
     private let lock = NSLock()
     private var recorded: [Request] = []
     private var held: [NWConnection] = []
+    private var isStopped = false
     private(set) var port: UInt16 = 0
 
     /// Starts listening and returns once the port is known.
@@ -50,6 +51,7 @@ final class LoopbackServer: @unchecked Sendable {
     func stop() {
         listener.cancel()
         lock.lock()
+        isStopped = true // a request still on its way is cut off when it arrives
         let open = held
         held = []
         lock.unlock()
@@ -98,8 +100,10 @@ final class LoopbackServer: @unchecked Sendable {
         lock.lock()
         recorded.append(Request(path: path, host: header("Host"), userAgent: header("User-Agent"), referer: header("Referer"), secFetchSite: header("Sec-Fetch-Site")))
         let hangs = path.hasPrefix("/hang")
-        if hangs { held.append(connection) }
+        let isTooLate = isStopped
+        if hangs, !isTooLate { held.append(connection) }
         lock.unlock()
+        if isTooLate { return connection.cancel() }
         if hangs { return }
         if path.hasPrefix("/auth") {
             let page = path == "/auth-loop" ? "<title>401</title><script>setTimeout(() => location.reload(), 50)</script>" : "<title>401</title>"
