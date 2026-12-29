@@ -77,6 +77,19 @@ import Testing
         #expect(scalars("\u{0645}\u{200D}\u{202E}\u{0647}.pdf") == Array("\u{0645}\u{200D}\u{0647}.pdf".unicodeScalars))
     }
 
+    /// A page picks the name, so a very long run of joiners must not take long.
+    @Test(.timeLimit(.minutes(1))) func aLongRunOfJoinersIsQuick() {
+        let name = "a" + String(String.UnicodeScalarView(repeatElement("\u{200D}", count: 200_000))) + "b.txt"
+        let clock = ContinuousClock(), start = clock.now
+        #expect(DownloadFilename.sanitized(name) == "ab.txt")
+        #expect(clock.now - start < .seconds(5))
+    }
+
+    /// One letter with more marks than fit leaves no stem; the extension alone would be a hidden file.
+    @Test func aStemThatDoesNotFitIsNoHiddenFile() {
+        #expect(DownloadFilename.sanitized("a" + String(repeating: "\u{301}", count: 110) + ".zshrc") == "download.zshrc")
+    }
+
     /// Blank-looking characters beyond the zero-width ones: soft hyphen, combining grapheme joiner, Mongolian vowel separator, invisible
     /// math operators, Hangul fillers.
     @Test func blankLookingCodePointsRemoved() {

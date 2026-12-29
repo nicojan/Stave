@@ -311,14 +311,18 @@ public enum DownloadFilename {
     /// (U+200D only), and between two letters when either belongs to a script that uses joiners: a Persian ending on a Latin word has one too
     /// (Nico, 2026-12-29).
     private static func withoutIdleJoiners(_ scalars: [Unicode.Scalar]) -> [Unicode.Scalar] {
-        scalars.indices.compactMap { index in
+        var letter: Unicode.Scalar? // the last one that is no joiner
+        return scalars.indices.compactMap { index in
             let scalar = scalars[index]
-            guard scalar == "\u{200C}" || scalar == "\u{200D}" else { return scalar }
+            guard scalar == "\u{200C}" || scalar == "\u{200D}" else {
+                letter = scalar
+                return scalar
+            }
             guard index > scalars.startIndex, index + 1 < scalars.endIndex else { return nil }
             let after = scalars[index + 1]
-            if scalar == "\u{200D}", endsEmoji(scalars[..<index]), isEmoji(after) { return scalar }
+            if scalar == "\u{200D}", isEmoji(after), endsEmoji(scalars[..<index]) { return scalar }
             // In a run of joiners only the last has a letter after it, and only the first has one before it, so look back past the run.
-            guard let letter = scalars[..<index].last(where: { $0 != "\u{200C}" && $0 != "\u{200D}" }) else { return nil }
+            guard let letter else { return nil }
             return isLetter(letter) && isLetter(after) && (usesJoiners(letter) || usesJoiners(after)) ? scalar : nil
         }
     }
@@ -384,6 +388,7 @@ public enum DownloadFilename {
             used += size
         }
         while let last = kept.unicodeScalars.last, last == "\u{200C}" || last == "\u{200D}" { kept.unicodeScalars.removeLast() }
+        if kept.isEmpty { kept = "download" } // never the extension alone: that is a hidden file
         return kept + ext
     }
 }
