@@ -58,25 +58,28 @@ extension PageHost {
     ///
     /// The user can go on working while a question waits: open a tab, type in one that had nothing to ask. So `pages` is read again after every
     /// round that showed a question or waited for a slow page, and the round is repeated until one does neither. Only a page the user chose to
-    /// leave isn't asked twice; one that never answered is asked again only after a question, which can be up for minutes. Pages that are slow
+    /// leave isn't asked twice (the next one in its tab is); one that still hasn't answered is asked again only after a question, which can be up for minutes. Pages that are slow
     /// every time don't hold things up for ever: after three rounds without a question it is done.
     public func pagesAgreeToEnd(_ pages: @MainActor () -> [UUID]) async -> Bool {
-        var left: Set<UUID> = [], silent: Set<UUID> = []
+        var left: [UUID: Int] = [:], silent: Set<UUID> = [] // `left`: the document agreed to, as its page's commit count
         var quietRounds = 0
         while true {
             var showedQuestion = false, waited = false
-            for id in pages() where !left.contains(id) && !silent.contains(id) && existingPage(id) != nil {
+            for id in pages() where !(silent.contains(id) && unansweredAsks[id] != nil) {
+                guard let page = existingPage(id), left[id] != page.commitCount else { continue }
+                let commits = page.commitCount
                 await dropOtherDialogs(id)
                 chosenToLeave.remove(id)
                 let asked = ContinuousClock.now
                 guard await agrees(id, isUserClose: true) else { return false }
                 if chosenToLeave.remove(id) != nil {
-                    left.insert(id)
+                    left[id] = page.commitCount
                     showedQuestion = true
                 } else {
                     let took = ContinuousClock.now - asked
                     if took >= endLimit { silent.insert(id) }
-                    if took > .milliseconds(500) { waited = true }
+                    // A page that went elsewhere meanwhile is another page, and hasn't been asked.
+                    if took > .milliseconds(500) || page.commitCount != commits { waited = true }
                 }
             }
             quietRounds = showedQuestion ? 0 : quietRounds + 1
@@ -176,8 +179,8 @@ extension PageHost {
         return true
     }
 
-    /// "Leave this page?" was answered: what was asked for happens, or doesn't.
-    func leaveAnswered(_ tabID: UUID, leave: Bool) {
+    /// "Leave this page?" was answered: what was asked for happens, or doesn't. `byUser` is false when the page went elsewhere under it.
+    func leaveAnswered(_ tabID: UUID, leave: Bool, byUser: Bool = true) {
         leaveQuestions.remove(tabID)
         guard leave else {
             expectReport(tabID)
@@ -185,7 +188,7 @@ extension PageHost {
             replaceClosing(tabID, with: nil)
             return
         }
-        chosenToLeave.insert(tabID)
+        if byUser { chosenToLeave.insert(tabID) }
         finishClosing(tabID)
     }
 

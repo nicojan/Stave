@@ -699,7 +699,7 @@ public final class PageHost {
         page.status.failure = failure
     }
 
-    func hasPendingDialog(_ tabID: UUID) -> Bool { (delegates[tabID]?.pendingDialogs ?? 0) > 0 }
+    public func hasPendingDialog(_ tabID: UUID) -> Bool { (delegates[tabID]?.pendingDialogs ?? 0) > 0 }
 
     private func installDelegate(on page: LivePage) {
         let delegate = PageDelegate(page: page, host: self, events: nil)

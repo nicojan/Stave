@@ -127,7 +127,7 @@ extension PageDelegate {
             if leave, isMainFrame, !host.isClosing(tabID), allowed == allowedCount, mainFrameProvisional { hasAgreedToLeave = true }
             if !leave { stayed(from: allowed) }
             completionHandler(leave) // before the page may go
-            if host.existingPage(tabID) === page { host.leaveAnswered(tabID, leave: leave) }
+            if host.existingPage(tabID) === page { host.leaveAnswered(tabID, leave: leave, byUser: answer != nil) }
         }
     }
 

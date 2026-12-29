@@ -192,8 +192,8 @@ struct TabFocusTests {
         var asked: [UUID] = []
         var agreed: [@MainActor () -> Void] = []
         func tabMayClose(_ id: UUID, then proceed: @escaping @MainActor () -> Void) -> Bool { asked.append(id); agreed.append(proceed); return false }
-        var askedTogether: [UUID] = []
-        func tabsMayEnd(_ ids: [UUID], then proceed: @escaping @MainActor () -> Void) { askedTogether = ids; agreed.append(proceed) }
+        var askedTogether: @MainActor () -> [UUID] = { [] }
+        func tabsMayEnd(_ ids: @escaping @MainActor () -> [UUID], then proceed: @escaping @MainActor () -> Void) { askedTogether = ids; agreed.append(proceed) }
         func tabClosed(_ id: UUID) {}
         func tabUnloaded(_ id: UUID) {}
         func tabDeselected(_ id: UUID) {}
@@ -238,7 +238,12 @@ struct TabFocusTests {
         let pages = Refusing()
         model.pages = pages
         model.requestDeleteWorkspace(home)
-        #expect(Set(pages.askedTogether) == Set(ids))
+        #expect(Set(pages.askedTogether()) == Set(ids))
+        // A tab opened there while a question waits is asked too.
+        model.switchWorkspace(to: home)
+        model.openTab(url: "https://later.example/")
+        let later = try #require(model.selectedTabID)
+        #expect(Set(pages.askedTogether()) == Set(ids + [later]))
         #expect(model.workspaces.contains { $0.id == home })
         pages.agreed[0]()
         #expect(!model.workspaces.contains { $0.id == home })

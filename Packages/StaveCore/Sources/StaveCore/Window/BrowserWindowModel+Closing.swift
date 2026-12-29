@@ -25,9 +25,9 @@ extension BrowserWindowModel {
     /// The user confirmed deleting a workspace: its live pages may hold unsaved work and are asked first. A workspace whose tabs can't be read
     /// goes on to `deleteWorkspace`, which reports it.
     public func requestDeleteWorkspace(_ id: UUID) {
-        let tabs = (try? readWorkspaceTabIDs(id)) ?? []
         guard let pages else { return deleteWorkspace(id) }
-        pages.tabsMayEnd(tabs) { [weak self] in self?.deleteWorkspace(id) }
+        // Read again each time: another window can open a tab in it while a question waits.
+        pages.tabsMayEnd({ [weak self] in (try? self?.readWorkspaceTabIDs(id)) ?? [] }) { [weak self] in self?.deleteWorkspace(id) }
     }
 
     /// Brings the tab on screen in this window, switching to its profile and workspace when it is elsewhere, so its page's question can be

@@ -448,8 +448,8 @@ public final class LivePage {
         ]
     }
 
-    /// WebKit sends the `magnification` notice only when code sets it, so after a gesture it is read here: at once, and again when the bounce
-    /// back or the double tap's animation is over.
+    /// WebKit sends the `magnification` notice only when code sets it, so after a gesture or a load it is read here: at once, and again when the
+    /// bounce back or the double tap's animation is over.
     private func magnified() {
         updatePinchZoomed()
         magnifySettled?.cancel()
@@ -517,7 +517,9 @@ public final class LivePage {
     }
 
     private func loadingChanged() {
-        guard !isClosed, !holdsWrites else { return }
+        guard !isClosed else { return }
+        if !webView.isLoading { magnified() } // Back brings a pinched page's size back with it
+        guard !holdsWrites else { return }
         updateNavigationState()
         // Nothing committed (the first load failed): the stored URL, title and state stay as they are.
         guard !webView.isLoading, lastCommittedURL != nil else { return }

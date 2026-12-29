@@ -54,6 +54,29 @@ extension WebKitTests.PageDelegateTests {
         host.close(page.tabID)
     }
 
+    /// Going back to a page that was pinched brings its size back, which WebKit doesn't announce either.
+    @Test func actualSizeWorksOnAPinchedPageReachedWithBack() async throws {
+        let server = try await LoopbackServer()
+        defer { server.stop() }
+        let host = makeHost()
+        let page = host.page(for: request(), writer: writer)
+        defer { host.close(page.tabID) }
+        let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: 300, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = page.webView
+        window.orderFrontRegardless()
+        for path in ["/one", "/two"] {
+            page.webView.load(URLRequest(url: try #require(URL(string: server.url(path)))))
+            #expect(try await waitUntil { page.status.committedURL == server.url(path) && !page.webView.isLoading })
+            if path == "/one" { page.webView.magnification = 2 }
+        }
+        #expect(try await waitUntil(seconds: 3) { page.webView.magnification == 1 && !page.isPinchZoomed })
+        page.webView.goBack()
+        #expect(try await waitUntil { page.status.committedURL == server.url("/one") && page.webView.magnification > 1 })
+        #expect(try await waitUntil(seconds: 3) { page.isPinchZoomed })
+    }
+
     /// A trackpad's magnify event: AppKit has no way to make one, so it is built from the event fields (type 29, subtype 8).
     private func pinchEvent(phase: Int64, amount: Double) throws -> NSEvent {
         let event = try #require(CGEvent(source: nil))
@@ -356,6 +379,82 @@ extension WebKitTests.PageDelegateTests {
         }
         #expect(await host.pagesAgreeToEnd { [slow] })
         #expect(asked == [slow, slow, slow])
+    }
+
+    /// A page busy for longer than the wait answers after all while another page is waited for: it isn't silent any more, so it is asked again
+    /// and can save its work. One that is still stuck is not.
+    @Test func aPageThatAnswersLateIsAskedAgain() async throws {
+        let host = makeHost()
+        let late = UUID(), stuck = UUID()
+        for id in [late, stuck] {
+            let page = host.page(for: request(id), writer: writer)
+            page.webView.loadHTMLString("<p>x</p>", baseURL: URL(string: "https://example.com/"))
+            try await settle { page.status.committedURL != nil }
+        }
+        defer { for id in [late, stuck] { host.close(id) } }
+        var asked: [UUID] = []
+        host.endLimit = .milliseconds(600)
+        host.closeFence = { webView in try? await Task.sleep(for: host.existingPage(late)?.webView === webView ? .milliseconds(900) : .seconds(60)) }
+        host.closeAsker = { webView in
+            let id = host.existingPage(late)?.webView === webView ? late : stuck
+            asked.append(id)
+            guard id == late, asked.count > 1 else { return false }
+            host.leaveQuestions.insert(id)
+            Task { @MainActor in host.leaveAnswered(id, leave: false) }
+            return false
+        }
+        #expect(await !host.pagesAgreeToEnd { [late, stuck] })
+        #expect(asked == [late, stuck, late])
+    }
+
+    /// The user chose to leave a page, then went on to another in the same tab while a second tab's question was up: that one is asked too.
+    @Test func leavingAPageSaysNothingAboutTheNextInItsTab() async throws {
+        let host = makeHost()
+        let first = UUID(), second = UUID()
+        for id in [first, second] {
+            let page = host.page(for: request(id), writer: writer)
+            page.webView.loadHTMLString("<p>x</p>", baseURL: URL(string: "https://example.com/"))
+            try await settle { page.status.committedURL != nil }
+        }
+        defer { for id in [first, second] { host.close(id) } }
+        let firstPage = try #require(host.existingPage(first))
+        let delegate = try delegate(of: firstPage)
+        var asked: [UUID] = []
+        host.closeAsker = { webView in
+            let id = firstPage.webView === webView ? first : second
+            asked.append(id)
+            host.leaveQuestions.insert(id)
+            Task { @MainActor in
+                if id == second { delegate.webView(firstPage.webView, didCommit: nil) }
+                host.leaveAnswered(id, leave: true)
+            }
+            return false
+        }
+        #expect(await host.pagesAgreeToEnd { [first, second] })
+        #expect(asked == [first, second, first])
+    }
+
+    /// The page went elsewhere by itself while its question was up. The user didn't choose to leave the new one, so it is asked too.
+    @Test func aPageThatMovedOnByItselfIsAskedAgain() async throws {
+        let host = makeHost()
+        let page = host.page(for: request(), writer: writer)
+        page.webView.loadHTMLString("<p>x</p>", baseURL: URL(string: "https://example.com/"))
+        try await settle { page.status.committedURL != nil }
+        defer { host.close(page.tabID) }
+        let delegate = try delegate(of: page)
+        var asks = 0
+        host.closeAsker = { webView in
+            asks += 1
+            guard asks == 1 else { return true }
+            host.leaveQuestions.insert(page.tabID)
+            Task { @MainActor in
+                delegate.webView(webView, didCommit: nil)
+                host.leaveAnswered(page.tabID, leave: true, byUser: false)
+            }
+            return false
+        }
+        #expect(await host.pagesAgreeToEnd { [page.tabID] })
+        #expect(asks == 2)
     }
 
     /// WebKit gives a page 50 ms to answer and then reports it closed. A page that is asleep or busy for longer still gets to ask.

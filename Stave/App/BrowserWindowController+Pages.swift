@@ -222,9 +222,9 @@ extension BrowserWindowController: PageLifecycle {
     }
 
     /// A workspace being deleted: its live pages, and their pop-ups, are asked in turn.
-    func tabsMayEnd(_ ids: [UUID], then proceed: @escaping @MainActor () -> Void) {
+    func tabsMayEnd(_ ids: @escaping @MainActor () -> [UUID], then proceed: @escaping @MainActor () -> Void) {
         let pages: @MainActor () -> [UUID] = { [environment, pageHost] in
-            ids.flatMap { environment.popups.ids(openedBy: $0) + [$0] }.filter { pageHost.existingPage($0) != nil }
+            ids().flatMap { environment.popups.ids(openedBy: $0) + [$0] }.filter { pageHost.existingPage($0) != nil }
         }
         guard !pages().isEmpty else { return proceed() }
         let place = model.place
